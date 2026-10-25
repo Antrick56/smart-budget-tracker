@@ -1,0 +1,24 @@
+{
+  "name": "smart-budget-tracker-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend API for the Smart Budget Tracking & Financial Management System (Supabase)",
+  "main": "src/server.js",
+  "scripts": {
+    "dev": "nodemon src/server.js",
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.117.2",
+    "bcrypt": "^5.1.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "ethers": "^6.17.0",
+    "express": "^4.19.2",
+    "jsonwebtoken": "^9.0.2",
+    "resend": "^6.32.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.4"
+  }
+}

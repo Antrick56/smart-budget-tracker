@@ -1,0 +1,10 @@
+-- =============================================================
+-- Smart Budget Tracker — Database Functions & Procedures (Supabase / PostgreSQL)
+-- =============================================================
+-- Placeholder for future PostgreSQL / Supabase custom stored procedures,
+-- triggers, or functions.
+--
+-- Note: Currently, business logic and aggregations are handled
+-- at the application service layer. Custom database functions or
+-- triggers can be added here as needed.
+-- =============================================================
