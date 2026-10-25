@@ -26,6 +26,12 @@ function validate(schema) {
       // Skip further checks if the field is optional and not provided
       if (value === undefined || value === null) continue;
 
+      // Reject string literals like "undefined", "null", "NaN"
+      if (typeof value === 'string' && ['undefined', 'null', 'nan'].includes(value.trim().toLowerCase())) {
+        errors.push(`${field} contains an invalid value.`);
+        continue;
+      }
+
       // Type check
       if (rules.type === 'string' && typeof value !== 'string') {
         errors.push(`${field} must be a string.`);
@@ -33,8 +39,21 @@ function validate(schema) {
       }
       if (rules.type === 'number') {
         const num = Number(value);
-        if (isNaN(num)) {
+        if (typeof value === 'boolean' || isNaN(num)) {
           errors.push(`${field} must be a number.`);
+          continue;
+        }
+      }
+      if (rules.type === 'integer') {
+        const num = Number(value);
+        if (typeof value === 'boolean' || isNaN(num) || !Number.isInteger(num)) {
+          errors.push(`${field} must be an integer.`);
+          continue;
+        }
+      }
+      if (rules.type === 'date') {
+        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value) || isNaN(new Date(value).getTime())) {
+          errors.push(`${field} must be a valid date.`);
           continue;
         }
       }
@@ -49,8 +68,8 @@ function validate(schema) {
         }
       }
 
-      // Number range
-      if (rules.type === 'number') {
+      // Number / Integer range
+      if (rules.type === 'number' || rules.type === 'integer') {
         const num = Number(value);
         if (rules.gt !== undefined && num <= rules.gt) {
           errors.push(`${field} must be greater than ${rules.gt}.`);

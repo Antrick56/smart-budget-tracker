@@ -150,16 +150,20 @@ export default function Navbar({
   }
 
   function markAllAsRead() {
+    const existing = JSON.parse(localStorage.getItem(storageReadPrefix) || '[]');
     const allIds = notifications.map((n) => n.id);
-    localStorage.setItem(storageReadPrefix, JSON.stringify(allIds));
+    const merged = Array.from(new Set([...existing, ...allIds]));
+    localStorage.setItem(storageReadPrefix, JSON.stringify(merged));
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     setUnreadCount(0);
     toast.success('All notifications marked as read');
   }
 
   function clearNotifications() {
+    const existing = JSON.parse(localStorage.getItem(storageReadPrefix) || '[]');
     const allIds = notifications.map((n) => n.id);
-    localStorage.setItem(storageReadPrefix, JSON.stringify(allIds));
+    const merged = Array.from(new Set([...existing, ...allIds]));
+    localStorage.setItem(storageReadPrefix, JSON.stringify(merged));
     setNotifications([]);
     setUnreadCount(0);
   }

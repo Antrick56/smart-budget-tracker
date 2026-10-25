@@ -9,12 +9,15 @@
 
 const express = require('express');
 const { authMiddleware } = require('../middleware/authMiddleware');
-const { getRecord, verifyRecord } = require('../controllers/integrityController');
+const { getRecord, verifyRecord, getStatus } = require('../controllers/integrityController');
 
 const router = express.Router();
 
 // All integrity routes require a valid JWT
 router.use(authMiddleware);
+
+// GET /api/integrity/status - Check blockchain node connectivity and contract deployment
+router.get('/status', getStatus);
 
 // IMPORTANT: /verify/:transactionId must be declared BEFORE /:transactionId
 // to prevent Express from matching "verify" as a transactionId param.

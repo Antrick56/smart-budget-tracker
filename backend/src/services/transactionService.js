@@ -76,6 +76,13 @@ async function list(userId, query) {
  * Get a single transaction (owned by userId).
  */
 async function getById(userId, transactionId) {
+  const id = parseInt(transactionId, 10);
+  if (isNaN(id) || id <= 0) {
+    const err = new Error('Invalid transaction ID.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   const { data, error } = await supabase
     .from('transactions')
     .select(
@@ -84,7 +91,7 @@ async function getById(userId, transactionId) {
       categories (name)
     `
     )
-    .eq('id', transactionId)
+    .eq('id', id)
     .eq('user_id', userId)
     .maybeSingle();
 
@@ -111,14 +118,34 @@ async function getById(userId, transactionId) {
 
 /**
  * Create a new transaction.
- * Validates that category_id belongs to the user and matches the transaction type.
+ * Validates that category_id is a valid integer, belongs to the user, and matches the transaction type.
  */
 async function create(userId, data) {
+  const categoryId = parseInt(data.category_id, 10);
+  if (isNaN(categoryId) || categoryId <= 0) {
+    const err = new Error('category_id must be a valid positive integer.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const amount = parseFloat(data.amount);
+  if (isNaN(amount) || amount <= 0) {
+    const err = new Error('amount must be a positive number.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (!['income', 'expense'].includes(data.type)) {
+    const err = new Error('type must be either income or expense.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   // Verify category ownership and type match
   const { data: cat, error: catErr } = await supabase
     .from('categories')
     .select('id, type')
-    .eq('id', data.category_id)
+    .eq('id', categoryId)
     .eq('user_id', userId)
     .maybeSingle();
 
@@ -142,10 +169,10 @@ async function create(userId, data) {
     .from('transactions')
     .insert({
       user_id: userId,
-      category_id: data.category_id,
-      amount: data.amount,
+      category_id: categoryId,
+      amount: amount,
       type: data.type,
-      note: data.note || null,
+      note: data.note ? String(data.note).trim() : null,
       date: data.date,
     })
     .select()
@@ -163,11 +190,18 @@ async function create(userId, data) {
  * Update an existing transaction.
  */
 async function update(userId, transactionId, data) {
+  const id = parseInt(transactionId, 10);
+  if (isNaN(id) || id <= 0) {
+    const err = new Error('Invalid transaction ID.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   // Verify ownership
   const { data: existing, error: exErr } = await supabase
     .from('transactions')
-    .select('id')
-    .eq('id', transactionId)
+    .select('id, type')
+    .eq('id', id)
     .eq('user_id', userId)
     .maybeSingle();
 
@@ -179,12 +213,22 @@ async function update(userId, transactionId, data) {
     throw err;
   }
 
+  const updates = {};
+  const currentType = data.type || existing.type;
+
   // If category is changing, verify new category
-  if (data.category_id) {
+  if (data.category_id !== undefined) {
+    const categoryId = parseInt(data.category_id, 10);
+    if (isNaN(categoryId) || categoryId <= 0) {
+      const err = new Error('category_id must be a valid positive integer.');
+      err.statusCode = 400;
+      throw err;
+    }
+
     const { data: cat, error: catErr } = await supabase
       .from('categories')
       .select('id, type')
-      .eq('id', data.category_id)
+      .eq('id', categoryId)
       .eq('user_id', userId)
       .maybeSingle();
 
@@ -196,26 +240,48 @@ async function update(userId, transactionId, data) {
       throw err;
     }
 
-    if (data.type && cat.type !== data.type) {
+    if (cat.type !== currentType) {
       const err = new Error(
-        `Category type mismatch: category is "${cat.type}" but transaction type is "${data.type}".`
+        `Category type mismatch: category is "${cat.type}" but transaction type is "${currentType}".`
       );
       err.statusCode = 400;
       throw err;
     }
+
+    updates.category_id = categoryId;
   }
 
-  const updates = {};
-  if (data.category_id !== undefined) updates.category_id = data.category_id;
-  if (data.amount !== undefined) updates.amount = data.amount;
-  if (data.type !== undefined) updates.type = data.type;
-  if (data.note !== undefined) updates.note = data.note;
-  if (data.date !== undefined) updates.date = data.date;
+  if (data.amount !== undefined) {
+    const amount = parseFloat(data.amount);
+    if (isNaN(amount) || amount <= 0) {
+      const err = new Error('amount must be a positive number.');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.amount = amount;
+  }
+
+  if (data.type !== undefined) {
+    if (!['income', 'expense'].includes(data.type)) {
+      const err = new Error('type must be either income or expense.');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.type = data.type;
+  }
+
+  if (data.note !== undefined) {
+    updates.note = data.note ? String(data.note).trim() : null;
+  }
+
+  if (data.date !== undefined) {
+    updates.date = data.date;
+  }
 
   const { data: tx, error: updateErr } = await supabase
     .from('transactions')
     .update(updates)
-    .eq('id', transactionId)
+    .eq('id', id)
     .eq('user_id', userId)
     .select()
     .single();
@@ -229,13 +295,20 @@ async function update(userId, transactionId, data) {
 }
 
 /**
- * Delete a transaction.
+ * Delete a single transaction.
  */
 async function remove(userId, transactionId) {
+  const id = parseInt(transactionId, 10);
+  if (isNaN(id) || id <= 0) {
+    const err = new Error('Invalid transaction ID.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   const { data: deleted, error } = await supabase
     .from('transactions')
     .delete()
-    .eq('id', transactionId)
+    .eq('id', id)
     .eq('user_id', userId)
     .select('id')
     .maybeSingle();
@@ -249,6 +322,24 @@ async function remove(userId, transactionId) {
   }
 
   return deleted;
+}
+
+/**
+ * Clear all transactions for the authenticated user.
+ * Preserves categories, budgets, goals, and unrelated records.
+ */
+async function clearAll(userId) {
+  const { data, error } = await supabase
+    .from('transactions')
+    .delete()
+    .eq('user_id', userId)
+    .select('id');
+
+  if (error) throw error;
+
+  return {
+    deletedCount: data ? data.length : 0,
+  };
 }
 
 /**
@@ -288,4 +379,4 @@ async function getForExport(userId, query) {
   }));
 }
 
-module.exports = { list, getById, create, update, remove, getForExport };
+module.exports = { list, getById, create, update, remove, clearAll, getForExport };

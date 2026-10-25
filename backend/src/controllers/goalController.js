@@ -59,17 +59,22 @@ async function create(req, res, next) {
 
 async function update(req, res, next) {
   try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid goal ID.' });
+    }
+
     const { name, target_amount, current_amount, target_date } = req.body;
     const updates = {};
     if (name !== undefined) updates.name = name;
-    if (target_amount !== undefined) updates.target_amount = target_amount;
-    if (current_amount !== undefined) updates.current_amount = current_amount;
+    if (target_amount !== undefined) updates.target_amount = parseFloat(target_amount);
+    if (current_amount !== undefined) updates.current_amount = parseFloat(current_amount);
     if (target_date !== undefined) updates.target_date = target_date || null;
 
     const { data: goal, error } = await supabase
       .from('goals')
       .update(updates)
-      .eq('id', req.params.id)
+      .eq('id', id)
       .eq('user_id', req.user.id)
       .select()
       .maybeSingle();
@@ -97,10 +102,15 @@ async function update(req, res, next) {
 
 async function remove(req, res, next) {
   try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid goal ID.' });
+    }
+
     const { data: deleted, error } = await supabase
       .from('goals')
       .delete()
-      .eq('id', req.params.id)
+      .eq('id', id)
       .eq('user_id', req.user.id)
       .select('id')
       .maybeSingle();

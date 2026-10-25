@@ -19,6 +19,18 @@ const passwordLimiter = rateLimit({
   message: 'Too many password change attempts. Please try again after 15 minutes.',
 });
 
+const verifyLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: 'Too many verification attempts. Please try again after 15 minutes.',
+});
+
+const resendLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: 'Too many verification resend attempts. Please wait 15 minutes before requesting another email.',
+});
+
 // POST /api/auth/signup
 router.post(
   '/signup',
@@ -43,12 +55,12 @@ router.post(
 );
 
 // GET /api/auth/verify-email?token=<raw-token>  (public)
-router.get('/verify-email', authController.verifyEmail);
+router.get('/verify-email', verifyLimiter, authController.verifyEmail);
 
 // POST /api/auth/resend-verification  (public)
 router.post(
   '/resend-verification',
-  authLimiter,
+  resendLimiter,
   validate({
     email: { required: true, type: 'string', email: true },
   }),

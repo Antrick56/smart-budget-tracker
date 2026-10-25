@@ -9,11 +9,22 @@
 
 -- ── Users ────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.users (
-  id            SERIAL PRIMARY KEY,
-  name          VARCHAR(100)  NOT NULL,
-  email         VARCHAR(255)  NOT NULL UNIQUE,
-  password      VARCHAR(255)  NOT NULL,          -- bcrypt hash, never plaintext
-  created_at    TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+  id                 SERIAL PRIMARY KEY,
+  name               VARCHAR(100)  NOT NULL,
+  email              VARCHAR(255)  NOT NULL UNIQUE,
+  password           VARCHAR(255)  NOT NULL,          -- bcrypt hash, never plaintext
+  is_email_verified  BOOLEAN       NOT NULL DEFAULT FALSE,
+  created_at         TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+-- ── Email Verification Tokens ────────────────────────────────
+CREATE TABLE IF NOT EXISTS public.email_verification_tokens (
+  id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id            INTEGER       NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  token_hash         VARCHAR(64)   NOT NULL UNIQUE,
+  expires_at         TIMESTAMPTZ   NOT NULL,
+  used_at            TIMESTAMPTZ,
+  created_at         TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
 
 -- ── Categories ───────────────────────────────────────────────
@@ -58,6 +69,19 @@ CREATE TABLE IF NOT EXISTS public.goals (
   current_amount  NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (current_amount >= 0),
   target_date     DATE,
   created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+-- ── Blockchain Integrity Records ─────────────────────────────
+CREATE TABLE IF NOT EXISTS public.blockchain_records (
+  id                  SERIAL PRIMARY KEY,
+  transaction_id      INTEGER NOT NULL UNIQUE
+                        REFERENCES public.transactions(id) ON DELETE CASCADE,
+  record_hash         VARCHAR(64) NOT NULL,
+  blockchain_tx_hash  VARCHAR(66),
+  block_number        BIGINT,
+  status              VARCHAR(20) NOT NULL DEFAULT 'PENDING'
+                        CHECK (status IN ('PENDING', 'CONFIRMED', 'FAILED')),
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ── Audit Logs ───────────────────────────────────────────────

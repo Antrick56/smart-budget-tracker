@@ -1,4 +1,4 @@
-﻿/**
+/**
  * integrityService.js
  *
  * Responsibilities:
@@ -27,7 +27,7 @@ const CONTRACT_ABI = [
   'function recordExists(uint256 transactionId) external view returns (bool)',
 ];
 
-// ── Blockchain client initialisation ─────────────────────────────────────────
+const HARDHAT_DEV_KEY = '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80';
 
 /**
  * Returns an ethers Contract instance connected with a signer wallet.
@@ -46,6 +46,17 @@ function getContract() {
     return null;
   }
 
+  // Security check: Hardhat dev key forbidden in production
+  if (
+    process.env.NODE_ENV === 'production' &&
+    privateKey.toLowerCase() === HARDHAT_DEV_KEY.toLowerCase()
+  ) {
+    console.error(
+      '[IntegrityService] Security violation: Hardhat development key is strictly forbidden in production.'
+    );
+    return null;
+  }
+
   try {
     const provider = new ethers.JsonRpcProvider(rpcUrl);
     const wallet = new ethers.Wallet(privateKey, provider);
@@ -53,6 +64,52 @@ function getContract() {
   } catch (err) {
     console.error('[IntegrityService] Failed to initialise blockchain client:', err.message);
     return null;
+  }
+}
+
+/**
+ * Check blockchain node availability and contract status without exposing secrets.
+ */
+async function getNodeStatus() {
+  const rpcUrl = process.env.BLOCKCHAIN_RPC_URL;
+  const contractAddress = process.env.BLOCKCHAIN_CONTRACT_ADDRESS;
+
+  if (!rpcUrl || !contractAddress) {
+    return {
+      status: 'unconfigured',
+      message: 'Blockchain environment variables not configured.',
+      chainId: null,
+      contractDeployed: false,
+    };
+  }
+
+  try {
+    const provider = new ethers.JsonRpcProvider(rpcUrl);
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('RPC timeout')), 2500)
+    );
+    const network = await Promise.race([provider.getNetwork(), timeoutPromise]);
+
+    const code = await Promise.race([provider.getCode(contractAddress), timeoutPromise]);
+    const contractDeployed = code && code !== '0x';
+
+    return {
+      status: 'online',
+      chainId: Number(network.chainId),
+      networkName: network.chainId === 31337n ? 'Hardhat Local' : network.name || 'Custom EVM',
+      contractDeployed,
+      maskedAddress:
+        contractAddress.length > 10
+          ? `${contractAddress.slice(0, 6)}...${contractAddress.slice(-4)}`
+          : contractAddress,
+    };
+  } catch {
+    return {
+      status: 'offline',
+      message: 'Blockchain node unreachable or offline.',
+      chainId: null,
+      contractDeployed: false,
+    };
   }
 }
 
@@ -344,4 +401,5 @@ module.exports = {
   getIntegrityRecord,
   verifyTransactionIntegrity,
   computeTransactionHash,   // exported for unit-testing canonical hashing
+  getNodeStatus,
 };

@@ -14,6 +14,9 @@ router.get('/export/csv', transactionController.exportCsv);
 // GET /api/transactions
 router.get('/', transactionController.list);
 
+// DELETE /api/transactions/all (dedicated authenticated bulk clear for Settings)
+router.delete('/all', transactionController.clearAll);
+
 // GET /api/transactions/:id
 router.get('/:id', transactionController.getById);
 
@@ -21,10 +24,10 @@ router.get('/:id', transactionController.getById);
 router.post(
   '/',
   validate({
-    category_id: { required: true, type: 'number' },
+    category_id: { required: true, type: 'integer', gt: 0 },
     amount:      { required: true, type: 'number', gt: 0 },
     type:        { required: true, type: 'string', oneOf: ['income', 'expense'] },
-    date:        { required: true, type: 'string' },
+    date:        { required: true, type: 'date' },
   }),
   transactionController.create
 );
@@ -33,10 +36,10 @@ router.post(
 router.put(
   '/:id',
   validate({
-    category_id: { required: false, type: 'number' },
+    category_id: { required: false, type: 'integer', gt: 0 },
     amount:      { required: false, type: 'number', gt: 0 },
     type:        { required: false, type: 'string', oneOf: ['income', 'expense'] },
-    date:        { required: false, type: 'string' },
+    date:        { required: false, type: 'date' },
   }),
   transactionController.update
 );

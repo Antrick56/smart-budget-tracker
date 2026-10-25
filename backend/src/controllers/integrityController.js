@@ -1,4 +1,4 @@
-﻿/**
+/**
  * integrityController.js
  *
  * HTTP controllers for the blockchain integrity API.
@@ -15,6 +15,7 @@ const { supabase } = require('../config/supabase');
 const {
   getIntegrityRecord,
   verifyTransactionIntegrity,
+  getNodeStatus,
 } = require('../services/integrityService');
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -109,4 +110,13 @@ async function verifyRecord(req, res, next) {
   }
 }
 
-module.exports = { getRecord, verifyRecord };
+async function getStatus(req, res, next) {
+  try {
+    const data = await getNodeStatus();
+    return res.json({ success: true, data });
+  } catch (err) {
+    next(err);
+  }
+}
+
+module.exports = { getRecord, verifyRecord, getStatus };

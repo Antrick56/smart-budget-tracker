@@ -62,6 +62,15 @@ export default function SettingsPage() {
   const [confirmInput, setConfirmInput] = useState('');
   const [dangerProcessing, setDangerProcessing] = useState(false);
 
+  // Blockchain node status state
+  const [nodeStatus, setNodeStatus] = useState({
+    status: 'loading',
+    chainId: null,
+    networkName: '',
+    contractDeployed: false,
+    maskedAddress: '',
+  });
+
   // Sync state if user changes
   useEffect(() => {
     if (user?.name) {
@@ -76,6 +85,32 @@ export default function SettingsPage() {
   useEffect(() => {
     setSelectedDateFormat(dateFormat);
   }, [dateFormat]);
+
+  useEffect(() => {
+    let mounted = true;
+    api
+      .get('/integrity/status')
+      .then((res) => {
+        if (mounted && res.data?.data) {
+          setNodeStatus(res.data.data);
+        }
+      })
+      .catch(() => {
+        if (mounted) {
+          setNodeStatus({
+            status: 'offline',
+            chainId: null,
+            networkName: '',
+            contractDeployed: false,
+            maskedAddress: '',
+          });
+        }
+      });
+
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   // Handle Profile Update
   async function handleProfileSubmit(e) {
@@ -215,13 +250,9 @@ export default function SettingsPage() {
     setDangerProcessing(true);
     try {
       if (dangerAction === 'clear_transactions') {
-        // Fetch all transactions and delete
-        const listRes = await api.get('/transactions', { params: { limit: 100 } });
-        const txList = listRes.data?.data || [];
-        for (const t of txList) {
-          await api.delete(`/transactions/${t.id}`);
-        }
-        toast.success(`Removed ${txList.length} transactions safely.`);
+        const res = await api.delete('/transactions/all');
+        const count = res.data?.count ?? 0;
+        toast.success(`Removed ${count} transactions safely.`);
       }
       setDangerModalOpen(false);
     } catch (err) {
@@ -294,9 +325,25 @@ export default function SettingsPage() {
                 <h3 className="text-lg font-bold text-[#F8FAFC] truncate">{user?.name || 'User Profile'}</h3>
                 <p className="text-xs text-[#A1A1AA] truncate font-mono">{user?.email}</p>
                 <div className="mt-2 flex items-center gap-2 flex-wrap">
-                  <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
-                    Verified Account
-                  </span>
+                  {user?.is_email_verified === true ? (
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#34D399]" />
+                      Verified Account
+                    </span>
+                  ) : user?.is_email_verified === false ? (
+                    <a
+                      href="/verify-email"
+                      className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F59E0B]/15 text-[#F59E0B] border border-[#F59E0B]/30 hover:bg-[#F59E0B]/25 transition-all flex items-center gap-1.5"
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse" />
+                      Unverified (Click to Verify)
+                    </a>
+                  ) : (
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#71717A]/15 text-[#A1A1AA] border border-[#71717A]/30 flex items-center gap-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#71717A]" />
+                      Verification Unknown
+                    </span>
+                  )}
                   <span className="text-[11px] text-[#71717A]">
                     Member since {formatDate(user?.created_at || '2026-01-01')}
                   </span>
@@ -620,25 +667,54 @@ export default function SettingsPage() {
                   </p>
                 </div>
               </div>
-              <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#34D399] animate-pulse" />
-                Node Online
-              </span>
+              {nodeStatus.status === 'loading' ? (
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#8B5CF6]/15 text-[#A855F7] border border-[#8B5CF6]/30 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#A855F7] animate-ping" />
+                  Checking Node...
+                </span>
+              ) : nodeStatus.status === 'online' ? (
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#34D399] animate-pulse" />
+                  Node Online
+                </span>
+              ) : nodeStatus.status === 'unconfigured' ? (
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#F59E0B]/15 text-[#F59E0B] border border-[#F59E0B]/30 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#F59E0B]" />
+                  Node Unconfigured
+                </span>
+              ) : (
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#EF4444]/15 text-[#EF4444] border border-[#EF4444]/30 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#EF4444]" />
+                  Node Offline
+                </span>
+              )}
             </div>
 
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
               <div className="p-3 bg-[#0D0915] rounded-xl border border-[#2A2038]">
-                <span className="text-[#71717A] text-[10px] uppercase font-semibold">RPC URL</span>
-                <p className="font-mono text-[#F8FAFC] font-semibold mt-0.5 truncate">http://127.0.0.1:8545</p>
+                <span className="text-[#71717A] text-[10px] uppercase font-semibold">RPC Connection</span>
+                <p className="font-mono text-[#F8FAFC] font-semibold mt-0.5 truncate">
+                  {nodeStatus.status === 'online'
+                    ? 'Connected (Backend RPC)'
+                    : nodeStatus.status === 'loading'
+                    ? 'Connecting...'
+                    : 'Disconnected'}
+                </p>
               </div>
               <div className="p-3 bg-[#0D0915] rounded-xl border border-[#2A2038]">
-                <span className="text-[#71717A] text-[10px] uppercase font-semibold">Chain ID</span>
-                <p className="font-mono text-[#F8FAFC] font-semibold mt-0.5">31337 (Hardhat Local)</p>
+                <span className="text-[#71717A] text-[10px] uppercase font-semibold">Network / Chain ID</span>
+                <p className="font-mono text-[#F8FAFC] font-semibold mt-0.5">
+                  {nodeStatus.chainId
+                    ? `${nodeStatus.chainId} (${nodeStatus.networkName || 'Local'})`
+                    : 'Unavailable'}
+                </p>
               </div>
               <div className="p-3 bg-[#0D0915] rounded-xl border border-[#2A2038]">
-                <span className="text-[#71717A] text-[10px] uppercase font-semibold">Contract Address</span>
-                <p className="font-mono text-[#A855F7] font-semibold mt-0.5 truncate" title="0x5FbDB2315678afecb367f032d93F642f64180aa3">
-                  0x5FbDB2315...0aa3
+                <span className="text-[#71717A] text-[10px] uppercase font-semibold">Contract Deployment</span>
+                <p className="font-mono text-[#A855F7] font-semibold mt-0.5 truncate">
+                  {nodeStatus.contractDeployed
+                    ? nodeStatus.maskedAddress || 'Deployed on-chain'
+                    : 'Not Found on-chain'}
                 </p>
               </div>
             </div>

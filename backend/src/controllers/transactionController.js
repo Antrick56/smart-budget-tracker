@@ -75,6 +75,26 @@ async function remove(req, res, next) {
   }
 }
 
+async function clearAll(req, res, next) {
+  try {
+    const result = await transactionService.clearAll(req.user.id);
+    await logAudit(
+      req.user.id,
+      'CLEAR_TRANSACTIONS',
+      'transaction',
+      null,
+      `Cleared all transactions (count: ${result.deletedCount})`
+    );
+    res.json({
+      success: true,
+      count: result.deletedCount,
+      message: `Successfully deleted ${result.deletedCount} transactions.`,
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function exportCsv(req, res, next) {
   try {
     const rows = await transactionService.getForExport(req.user.id, req.query);
@@ -88,4 +108,4 @@ async function exportCsv(req, res, next) {
   }
 }
 
-module.exports = { list, getById, create, update, remove, exportCsv };
+module.exports = { list, getById, create, update, remove, clearAll, exportCsv };

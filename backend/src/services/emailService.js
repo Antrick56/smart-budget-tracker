@@ -15,12 +15,31 @@
 
 const { Resend } = require('resend');
 
-const resend = process.env.RESEND_API_KEY
-  ? new Resend(process.env.RESEND_API_KEY)
-  : null;
+const apiKey = process.env.RESEND_API_KEY;
+const resend = apiKey && apiKey.trim() ? new Resend(apiKey.trim()) : null;
+
+if (!resend && process.env.NODE_ENV !== 'test') {
+  console.warn(
+    '[emailService] Warning: RESEND_API_KEY is not configured. Email verification delivery will be safely blocked until configured.'
+  );
+}
 
 const FROM_EMAIL = process.env.FROM_EMAIL || 'BudgetTracker <onboarding@resend.dev>';
-const APP_BASE_URL = (process.env.APP_BASE_URL || 'http://localhost:5173').replace(/\/$/, '');
+
+function getSafeBaseUrl() {
+  const envUrl = process.env.APP_BASE_URL;
+  if (!envUrl) return 'http://localhost:5173';
+
+  try {
+    const parsed = new URL(envUrl);
+    if (['http:', 'https:'].includes(parsed.protocol)) {
+      return parsed.origin;
+    }
+  } catch {
+    console.warn('[emailService] Invalid APP_BASE_URL format; defaulting to http://localhost:5173');
+  }
+  return 'http://localhost:5173';
+}
 
 /**
  * Send an email verification link to a newly registered user.
@@ -31,26 +50,43 @@ const APP_BASE_URL = (process.env.APP_BASE_URL || 'http://localhost:5173').repla
  */
 async function sendVerificationEmail(toEmail, toName, rawToken) {
   if (!resend) {
-    console.warn(
-      '[emailService] RESEND_API_KEY not set — skipping verification email for:',
-      toEmail
+    const err = new Error(
+      'Email verification service is not configured (missing RESEND_API_KEY).'
     );
-    return;
+    err.statusCode = 503;
+    throw err;
   }
 
-  const verifyUrl = `${APP_BASE_URL}/verify-email?token=${encodeURIComponent(rawToken)}`;
+  const baseUrl = getSafeBaseUrl();
+  const verifyUrl = new URL('/verify-email', baseUrl);
+  verifyUrl.searchParams.set('token', rawToken);
 
-  const { error } = await resend.emails.send({
-    from: FROM_EMAIL,
-    to: [toEmail],
-    subject: 'Verify your BudgetTracker email address',
-    html: buildVerificationEmailHtml(toName, verifyUrl),
-  });
+  try {
+    const sendPromise = resend.emails.send({
+      from: FROM_EMAIL,
+      to: [toEmail],
+      subject: 'Verify your BudgetTracker email address',
+      html: buildVerificationEmailHtml(toName, verifyUrl.toString()),
+    });
 
-  if (error) {
-    console.error('[emailService] Failed to send verification email:', error);
-    // Don't throw — caller decides whether to surface this
-    throw new Error('Email delivery failed. Please try again later.');
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Email provider connection timeout')), 5000)
+    );
+
+    const { error } = await Promise.race([sendPromise, timeoutPromise]);
+
+    if (error) {
+      console.error('[emailService] Provider returned error on email delivery:', error.message || error);
+      const err = new Error('Email delivery failed. Please try again later.');
+      err.statusCode = 502;
+      throw err;
+    }
+  } catch (err) {
+    if (err.statusCode) throw err;
+    console.error('[emailService] Email delivery exception:', err.message);
+    const error = new Error('Failed to deliver verification email. Please try again later.');
+    error.statusCode = 502;
+    throw error;
   }
 }
 

@@ -52,9 +52,26 @@ export default function TransactionForm({ onSaved, editData, onCancel }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    const catId = parseInt(form.category_id, 10);
+    if (isNaN(catId) || catId <= 0) {
+      toast.error('Please select a valid category.');
+      return;
+    }
+
+    const amt = parseFloat(form.amount);
+    if (isNaN(amt) || amt <= 0) {
+      toast.error('Please enter an amount greater than zero.');
+      return;
+    }
+
     setSubmitting(true);
     try {
-      const payload = { ...form, amount: parseFloat(form.amount), category_id: parseInt(form.category_id, 10) };
+      const payload = {
+        ...form,
+        amount: amt,
+        category_id: catId,
+        note: form.note ? form.note.trim() : null,
+      };
       if (editData) {
         await api.put(`/transactions/${editData.id}`, payload);
         toast.success('Transaction updated!');

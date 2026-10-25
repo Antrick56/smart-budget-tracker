@@ -59,6 +59,11 @@ async function create(req, res, next) {
  */
 async function update(req, res, next) {
   try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid category ID.' });
+    }
+
     const { name, type } = req.body;
     const updates = {};
     if (name !== undefined) updates.name = name;
@@ -67,7 +72,7 @@ async function update(req, res, next) {
     const { data: category, error } = await supabase
       .from('categories')
       .update(updates)
-      .eq('id', req.params.id)
+      .eq('id', id)
       .eq('user_id', req.user.id)
       .select()
       .maybeSingle();
@@ -98,11 +103,16 @@ async function update(req, res, next) {
  */
 async function remove(req, res, next) {
   try {
+    const id = parseInt(req.params.id, 10);
+    if (isNaN(id) || id <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid category ID.' });
+    }
+
     // Check if any transactions reference this category
     const { count, error: countErr } = await supabase
       .from('transactions')
       .select('*', { count: 'exact', head: true })
-      .eq('category_id', req.params.id)
+      .eq('category_id', id)
       .eq('user_id', req.user.id);
 
     if (countErr) throw countErr;
@@ -118,7 +128,7 @@ async function remove(req, res, next) {
     const { data: deleted, error } = await supabase
       .from('categories')
       .delete()
-      .eq('id', req.params.id)
+      .eq('id', id)
       .eq('user_id', req.user.id)
       .select('id')
       .maybeSingle();

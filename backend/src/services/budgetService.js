@@ -70,11 +70,38 @@ async function list(userId, query) {
  * Create a budget. Only for expense categories.
  */
 async function create(userId, data) {
+  const categoryId = parseInt(data.category_id, 10);
+  if (isNaN(categoryId) || categoryId <= 0) {
+    const err = new Error('category_id must be a valid positive integer.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const limitAmount = parseFloat(data.limit_amount);
+  if (isNaN(limitAmount) || limitAmount <= 0) {
+    const err = new Error('limit_amount must be a positive number.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const month = parseInt(data.month, 10);
+  const year = parseInt(data.year, 10);
+  if (isNaN(month) || month < 1 || month > 12) {
+    const err = new Error('month must be between 1 and 12.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (isNaN(year) || year < 2000 || year > 2100) {
+    const err = new Error('year must be a valid 4-digit year.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   // Verify category ownership and ensure it's an expense category
   const { data: cat, error: catErr } = await supabase
     .from('categories')
     .select('id, type')
-    .eq('id', data.category_id)
+    .eq('id', categoryId)
     .eq('user_id', userId)
     .maybeSingle();
 
@@ -96,10 +123,10 @@ async function create(userId, data) {
     .from('budgets')
     .insert({
       user_id: userId,
-      category_id: data.category_id,
-      month: data.month,
-      year: data.year,
-      limit_amount: data.limit_amount,
+      category_id: categoryId,
+      month: month,
+      year: year,
+      limit_amount: limitAmount,
     })
     .select()
     .single();
@@ -123,10 +150,17 @@ async function create(userId, data) {
  * Update a budget.
  */
 async function update(userId, budgetId, data) {
+  const id = parseInt(budgetId, 10);
+  if (isNaN(id) || id <= 0) {
+    const err = new Error('Invalid budget ID.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   const { data: existing, error: exErr } = await supabase
     .from('budgets')
     .select('id')
-    .eq('id', budgetId)
+    .eq('id', id)
     .eq('user_id', userId)
     .maybeSingle();
 
@@ -139,15 +173,47 @@ async function update(userId, budgetId, data) {
   }
 
   const updates = {};
-  if (data.category_id !== undefined) updates.category_id = data.category_id;
-  if (data.month !== undefined) updates.month = data.month;
-  if (data.year !== undefined) updates.year = data.year;
-  if (data.limit_amount !== undefined) updates.limit_amount = data.limit_amount;
+  if (data.category_id !== undefined) {
+    const categoryId = parseInt(data.category_id, 10);
+    if (isNaN(categoryId) || categoryId <= 0) {
+      const err = new Error('category_id must be a valid positive integer.');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.category_id = categoryId;
+  }
+  if (data.month !== undefined) {
+    const month = parseInt(data.month, 10);
+    if (isNaN(month) || month < 1 || month > 12) {
+      const err = new Error('month must be between 1 and 12.');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.month = month;
+  }
+  if (data.year !== undefined) {
+    const year = parseInt(data.year, 10);
+    if (isNaN(year) || year < 2000 || year > 2100) {
+      const err = new Error('year must be a valid 4-digit year.');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.year = year;
+  }
+  if (data.limit_amount !== undefined) {
+    const limitAmount = parseFloat(data.limit_amount);
+    if (isNaN(limitAmount) || limitAmount <= 0) {
+      const err = new Error('limit_amount must be a positive number.');
+      err.statusCode = 400;
+      throw err;
+    }
+    updates.limit_amount = limitAmount;
+  }
 
   const { data: budget, error } = await supabase
     .from('budgets')
     .update(updates)
-    .eq('id', budgetId)
+    .eq('id', id)
     .eq('user_id', userId)
     .select()
     .single();
@@ -171,10 +237,17 @@ async function update(userId, budgetId, data) {
  * Delete a budget.
  */
 async function remove(userId, budgetId) {
+  const id = parseInt(budgetId, 10);
+  if (isNaN(id) || id <= 0) {
+    const err = new Error('Invalid budget ID.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   const { data: deleted, error } = await supabase
     .from('budgets')
     .delete()
-    .eq('id', budgetId)
+    .eq('id', id)
     .eq('user_id', userId)
     .select('id')
     .maybeSingle();

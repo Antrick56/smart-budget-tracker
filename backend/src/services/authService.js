@@ -59,48 +59,39 @@ async function signup({ name, email, password }) {
 
   const hash = await bcrypt.hash(password, SALT_ROUNDS);
 
-  // Try inserting with is_email_verified: false; if column doesn't exist yet, fall back without it
-  let user;
-  let hasVerificationColumn = true;
-  const insertWithVerif = await supabase
+  const { data: user, error: insertError } = await supabase
     .from('users')
-    .insert({ name, email: normalizedEmail, password: hash, is_email_verified: false })
+    .insert({
+      name,
+      email: normalizedEmail,
+      password: hash,
+      is_email_verified: false,
+    })
     .select('id, name, email, created_at')
     .single();
 
-  if (insertWithVerif.error) {
-    if (insertWithVerif.error.code === '42703' || insertWithVerif.error.message?.includes('is_email_verified')) {
-      hasVerificationColumn = false;
-      const fallbackInsert = await supabase
-        .from('users')
-        .insert({ name, email: normalizedEmail, password: hash })
-        .select('id, name, email, created_at')
-        .single();
-      if (fallbackInsert.error) throw fallbackInsert.error;
-      user = fallbackInsert.data;
-    } else {
-      throw insertWithVerif.error;
+  if (insertError) {
+    if (insertError.code === '42703' || insertError.message?.includes('is_email_verified')) {
+      const err = new Error(
+        'Email verification schema is not yet applied in the database. Please apply migration 002_email_verification.sql.'
+      );
+      err.statusCode = 503;
+      throw err;
     }
-  } else {
-    user = insertWithVerif.data;
+    throw insertError;
   }
 
-  // If column doesn't exist yet, return JWT directly so app functions before migration
-  if (!hasVerificationColumn) {
-    const token = generateToken(user.id);
-    return { user, token, verification_required: false };
-  }
-
-  // Issue token and send email (fire-and-forget on delivery error so account is still created)
+  // Issue token and send verification email
   try {
     await _issueAndSendToken(user.id, normalizedEmail, name);
   } catch (emailErr) {
-    console.error('[authService] Email token issue failed:', emailErr.message);
-    // If token table doesn't exist yet, fall back to returning token directly
-    if (emailErr.code === 'PGRST205' || emailErr.message?.includes('email_verification_tokens')) {
-      const token = generateToken(user.id);
-      return { user, token, verification_required: false };
-    }
+    console.error('[authService] Email token issuance/delivery failed:', emailErr.message);
+    const err = new Error(
+      'Account created, but verification email could not be delivered. Please check email configuration or request a new link.'
+    );
+    err.statusCode = 503;
+    err.verification_pending = true;
+    throw err;
   }
 
   return { user, verification_required: true };
@@ -168,13 +159,13 @@ async function login({ email, password }) {
  * Returns { already_verified: bool, message: string }
  */
 async function verifyEmail(rawToken) {
-  if (!rawToken) {
-    const err = new Error('Verification token is required.');
+  if (!rawToken || typeof rawToken !== 'string' || rawToken.trim().length < 16 || !/^[a-fA-F0-9]{32,128}$/.test(rawToken.trim())) {
+    const err = new Error('Invalid or malformed verification token.');
     err.statusCode = 400;
     throw err;
   }
 
-  const tokenHash = _hashToken(rawToken);
+  const tokenHash = _hashToken(rawToken.trim());
 
   const { data: record, error: findErr } = await supabase
     .from('email_verification_tokens')
