@@ -2,14 +2,15 @@ import { useState, useEffect, useCallback } from 'react';
 import api from '../api/axios';
 import CategoryForm from '../components/CategoryForm';
 import BackButton from '../components/BackButton';
+import { Modal, ConfirmDialog, Button } from '../components/ui';
 import {
   HiOutlinePlus,
   HiOutlinePencil,
   HiOutlineTrash,
   HiOutlineTag,
-  HiOutlineX,
   HiOutlineExclamationCircle,
   HiOutlineRefresh,
+  HiOutlineSparkles,
 } from 'react-icons/hi';
 import toast from 'react-hot-toast';
 
@@ -24,6 +25,43 @@ export default function CategoriesPage() {
   const [editingCategory, setEditingCategory] = useState(null);
   const [deletingCategory, setDeletingCategory] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [seedingStarter, setSeedingStarter] = useState(false);
+
+  const STARTER_CATEGORIES = [
+    { name: 'Salary', type: 'income' },
+    { name: 'Freelance', type: 'income' },
+    { name: 'Food & Dining', type: 'expense' },
+    { name: 'Rent & Housing', type: 'expense' },
+    { name: 'Transport', type: 'expense' },
+    { name: 'Utilities', type: 'expense' },
+    { name: 'Healthcare', type: 'expense' },
+    { name: 'Entertainment', type: 'expense' },
+  ];
+
+  async function handleAddStarterCategories() {
+    setSeedingStarter(true);
+    let createdCount = 0;
+    try {
+      for (const item of STARTER_CATEGORIES) {
+        try {
+          await api.post('/categories', item);
+          createdCount += 1;
+        } catch (err) {
+          if (err.response?.status !== 409) throw err;
+        }
+      }
+      toast.success(
+        createdCount > 0
+          ? `Added ${createdCount} starter categories!`
+          : 'Starter categories are already configured.'
+      );
+      fetchCategories();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to add starter categories');
+    } finally {
+      setSeedingStarter(false);
+    }
+  }
 
   const fetchCategories = useCallback(async () => {
     setLoading(true);
@@ -358,77 +396,58 @@ export default function CategoriesPage() {
       )}
 
       {/* Modal for Add / Edit Category */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[#08060D]/80 flex items-center justify-center p-4 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#14101F] rounded-3xl max-w-md w-full p-6 shadow-2xl relative border border-[#2A2038] animate-modal-scale">
-            <div className="flex justify-between items-center mb-5 pb-3.5 border-b border-[#2A2038]">
-              <div>
-                <h2 className="text-lg font-bold text-[#F8FAFC] tracking-tight">
-                  {editingCategory ? 'Edit Category' : 'Create New Category'}
-                </h2>
-                <p className="text-xs text-[#A1A1AA] mt-0.5">
-                  {editingCategory ? 'Update category title and classification' : 'Add a new category to group your finances'}
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  setIsModalOpen(false);
-                  setEditingCategory(null);
-                }}
-                className="text-[#71717A] hover:text-[#F8FAFC] p-1.5 rounded-xl hover:bg-[#1B1429] transition-all"
-                aria-label="Close modal"
-              >
-                <HiOutlineX size={18} />
-              </button>
-            </div>
-
-            <CategoryForm
-              key={editingCategory ? `edit-${editingCategory.id}` : 'create'}
-              editData={editingCategory}
-              onSaved={() => {
-                setIsModalOpen(false);
-                setEditingCategory(null);
-                fetchCategories();
-              }}
-              onCancel={() => {
-                setIsModalOpen(false);
-                setEditingCategory(null);
-              }}
-            />
-          </div>
-        </div>
-      )}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingCategory(null);
+        }}
+        title={editingCategory ? 'Edit Category' : 'Create New Category'}
+        subtitle={editingCategory ? 'Update category title and classification' : 'Add a new category to group your finances'}
+        icon={HiOutlineTag}
+      >
+        <CategoryForm
+          key={editingCategory ? `edit-${editingCategory.id}` : 'create'}
+          editData={editingCategory}
+          onSaved={() => {
+            setIsModalOpen(false);
+            setEditingCategory(null);
+            fetchCategories();
+          }}
+          onCancel={() => {
+            setIsModalOpen(false);
+            setEditingCategory(null);
+          }}
+        />
+      </Modal>
 
       {/* Confirmation Modal for Delete Category */}
-      {deletingCategory && (
-        <div className="fixed inset-0 z-50 bg-[#08060D]/80 flex items-center justify-center p-4 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#14101F] rounded-3xl max-w-sm w-full p-6 shadow-2xl relative border border-[#2A2038] animate-modal-scale text-center">
-            <div className="w-12 h-12 rounded-2xl bg-[#FB7185]/15 border border-[#FB7185]/30 flex items-center justify-center mx-auto mb-3.5 text-[#FB7185]">
-              <HiOutlineTrash size={24} />
+      <ConfirmDialog
+        isOpen={Boolean(deletingCategory)}
+        onClose={() => setDeletingCategory(null)}
+        onConfirm={confirmDelete}
+        title="Delete Category"
+        message={`Are you sure you want to delete "${deletingCategory?.name || ''}"? Categories linked to existing transactions or budgets cannot be deleted.`}
+        confirmLabel="Delete Category"
+        loading={isDeleting}
+      />
+
+      {!loading && !error && categories.length === 0 && (
+        <div className="bg-[#14101F] border border-[#2A2038] rounded-2xl p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#2A1747] text-[#A855F7] border border-[#8B5CF6]/30 flex items-center justify-center flex-shrink-0">
+              <HiOutlineSparkles size={20} aria-hidden="true" />
             </div>
-            <h3 className="text-base font-bold text-[#F8FAFC]">Delete Category</h3>
-            <p className="text-xs text-[#A1A1AA] mt-1.5 leading-relaxed">
-              Are you sure you want to delete <span className="font-semibold text-[#F8FAFC]">"{deletingCategory.name}"</span>? Any transactions linked to it may be affected.
-            </p>
-            <div className="flex items-center justify-center gap-3 mt-6">
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={() => setDeletingCategory(null)}
-                className="px-4 py-2 text-xs font-semibold text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#1B1429] rounded-xl transition-all"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isDeleting}
-                onClick={confirmDelete}
-                className="px-4.5 py-2 bg-[#FB7185] hover:bg-[#F43F5E] text-white rounded-xl text-xs font-semibold transition-all shadow-sm active:scale-[0.98] disabled:opacity-50"
-              >
-                {isDeleting ? 'Deleting...' : 'Delete'}
-              </button>
+            <div>
+              <p className="text-sm font-bold text-[#F8FAFC]">Quick-Start Your Categories</p>
+              <p className="text-xs text-[#B4B4C0]">
+                Populate 8 standard income &amp; expense categories in one click so you can log transactions right away.
+              </p>
             </div>
           </div>
+          <Button variant="secondary" onClick={handleAddStarterCategories} loading={seedingStarter}>
+            Add Starter Categories
+          </Button>
         </div>
       )}
     </div>

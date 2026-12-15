@@ -28,13 +28,16 @@ async function create(req, res, next) {
   try {
     const { name, target_amount, current_amount, target_date } = req.body;
 
+    const targetAmount = parseFloat(target_amount);
+    const currentAmount = current_amount !== undefined && current_amount !== null ? parseFloat(current_amount) : 0;
+
     const { data: goal, error } = await supabase
       .from('goals')
       .insert({
         user_id: req.user.id,
-        name,
-        target_amount,
-        current_amount: current_amount || 0,
+        name: String(name).trim(),
+        target_amount: targetAmount,
+        current_amount: currentAmount,
         target_date: target_date || null,
       })
       .select()
@@ -42,14 +45,19 @@ async function create(req, res, next) {
 
     if (error) throw error;
 
-    await logAudit(req.user.id, 'CREATE_GOAL', 'goal', goal.id, `Created goal "${name}"`);
+    await logAudit(req.user.id, 'CREATE_GOAL', 'goal', goal.id, `Created goal "${goal.name}"`);
+
+    const parsedTarget = parseFloat(goal.target_amount);
+    const parsedCurrent = parseFloat(goal.current_amount);
+    const progress = parsedTarget > 0 ? Math.min(100, Math.round((parsedCurrent / parsedTarget) * 100)) : 0;
 
     res.status(201).json({
       success: true,
       data: {
         ...goal,
-        target_amount: parseFloat(goal.target_amount),
-        current_amount: parseFloat(goal.current_amount),
+        target_amount: parsedTarget,
+        current_amount: parsedCurrent,
+        progress,
       },
     });
   } catch (err) {
@@ -66,10 +74,32 @@ async function update(req, res, next) {
 
     const { name, target_amount, current_amount, target_date } = req.body;
     const updates = {};
-    if (name !== undefined) updates.name = name;
-    if (target_amount !== undefined) updates.target_amount = parseFloat(target_amount);
-    if (current_amount !== undefined) updates.current_amount = parseFloat(current_amount);
+    if (name !== undefined) {
+      const trimmed = String(name).trim();
+      if (!trimmed) {
+        return res.status(400).json({ success: false, message: 'Goal name cannot be empty.' });
+      }
+      updates.name = trimmed;
+    }
+    if (target_amount !== undefined) {
+      const parsedTarget = parseFloat(target_amount);
+      if (!Number.isFinite(parsedTarget) || parsedTarget <= 0) {
+        return res.status(400).json({ success: false, message: 'target_amount must be greater than 0.' });
+      }
+      updates.target_amount = parsedTarget;
+    }
+    if (current_amount !== undefined) {
+      const parsedCurrent = parseFloat(current_amount);
+      if (!Number.isFinite(parsedCurrent) || parsedCurrent < 0) {
+        return res.status(400).json({ success: false, message: 'current_amount must be at least 0.' });
+      }
+      updates.current_amount = parsedCurrent;
+    }
     if (target_date !== undefined) updates.target_date = target_date || null;
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({ success: false, message: 'No valid fields provided for update.' });
+    }
 
     const { data: goal, error } = await supabase
       .from('goals')
@@ -87,12 +117,17 @@ async function update(req, res, next) {
 
     await logAudit(req.user.id, 'UPDATE_GOAL', 'goal', goal.id, `Updated goal "${goal.name}"`);
 
+    const parsedTarget = parseFloat(goal.target_amount);
+    const parsedCurrent = parseFloat(goal.current_amount);
+    const progress = parsedTarget > 0 ? Math.min(100, Math.round((parsedCurrent / parsedTarget) * 100)) : 0;
+
     res.json({
       success: true,
       data: {
         ...goal,
-        target_amount: parseFloat(goal.target_amount),
-        current_amount: parseFloat(goal.current_amount),
+        target_amount: parsedTarget,
+        current_amount: parsedCurrent,
+        progress,
       },
     });
   } catch (err) {

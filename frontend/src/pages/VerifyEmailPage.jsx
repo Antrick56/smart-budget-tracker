@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   HiOutlineCheckCircle,
   HiOutlineExclamationCircle,
   HiOutlineClock,
   HiOutlineRefresh,
+  HiOutlineMail,
 } from 'react-icons/hi';
 import api from '../api/axios';
+import { AuthLayout, Button, FormField, Input } from '../components/ui';
 
 const STATE = {
   LOADING: 'loading',
@@ -23,6 +25,8 @@ export default function VerifyEmailPage() {
   const [state, setState] = useState(STATE.LOADING);
   const [message, setMessage] = useState('');
 
+  const verifiedTokenRef = useRef(null);
+
   useEffect(() => {
     if (!token) {
       setState(STATE.INVALID);
@@ -30,9 +34,15 @@ export default function VerifyEmailPage() {
       return;
     }
 
+    // Prevent React 18 StrictMode double-invocation from consuming the single-use token twice
+    if (verifiedTokenRef.current === token) return;
+    verifiedTokenRef.current = token;
+
+    let cancelled = false;
     async function verify() {
       try {
         const res = await api.get(`/auth/verify-email?token=${encodeURIComponent(token)}`);
+        if (cancelled) return;
         if (res.data?.already_verified) {
           setState(STATE.ALREADY_VERIFIED);
         } else {
@@ -40,6 +50,7 @@ export default function VerifyEmailPage() {
         }
         setMessage(res.data?.message || 'Email verified successfully.');
       } catch (err) {
+        if (cancelled) return;
         const serverMsg = err.response?.data?.message || '';
         if (serverMsg.toLowerCase().includes('expired')) {
           setState(STATE.EXPIRED);
@@ -51,6 +62,9 @@ export default function VerifyEmailPage() {
     }
 
     verify();
+    return () => {
+      cancelled = true;
+    };
   }, [token]);
 
   const config = {
@@ -94,76 +108,60 @@ export default function VerifyEmailPage() {
   const { icon: Icon, title, subtitle, iconColor, iconBg } = config[state];
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#08060D] px-4 relative overflow-hidden">
-      {/* Background */}
-      <div
-        className="absolute inset-0 z-0"
-        style={{ backgroundImage: 'url(/images/budgettracker-hero.jpg)', backgroundSize: 'cover', backgroundPosition: 'center' }}
-      />
-      <div className="absolute inset-0 z-0" style={{ background: 'rgba(8,4,20,0.88)' }} />
-      <div className="absolute top-1/3 left-1/2 -translate-x-1/2 w-80 h-80 bg-[#8B5CF6]/15 rounded-full blur-3xl pointer-events-none" />
-
-      {/* Card */}
-      <div className="relative z-10 max-w-md w-full bg-[#14101F]/90 backdrop-blur-2xl border border-[#5B21B6]/40 rounded-3xl p-8 shadow-2xl text-center">
-        {/* Logo */}
-        <div className="flex items-center justify-center mb-6">
-          <Link to="/" className="hover:opacity-95 transition-opacity">
-            <img
-              src="/images/budgettracker-logo-wordmark.png"
-              alt="BudgetTracker — Fintech Suite"
-              className="h-8 object-contain"
-            />
-          </Link>
-        </div>
-
-        {/* Status icon */}
+    <AuthLayout
+      title={title}
+      subtitle={subtitle}
+      heroTitle="Verified Financial Workspace."
+      heroSubtitle="Email verification ensures only authorized account owners access personal transaction history and budget configurations."
+      heroBadge="Email Verification"
+    >
+      <div className="text-center space-y-5">
         {state === STATE.LOADING ? (
-          <div className="w-14 h-14 rounded-2xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 flex items-center justify-center mx-auto mb-5">
+          <div className="w-14 h-14 rounded-2xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 flex items-center justify-center mx-auto">
             <div className="w-7 h-7 border-2 border-[#8B5CF6] border-t-transparent rounded-full animate-spin" />
           </div>
         ) : (
           Icon && (
             <div
-              className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto mb-5"
+              className="w-14 h-14 rounded-2xl flex items-center justify-center mx-auto"
               style={{ background: iconBg, border: `1px solid ${iconColor}30` }}
             >
-              <Icon size={28} style={{ color: iconColor }} />
+              <Icon size={28} style={{ color: iconColor }} aria-hidden="true" />
             </div>
           )
         )}
 
-        <h2 className="text-xl font-extrabold text-[#F8FAFC] mb-2">{title}</h2>
-        <p className="text-sm text-[#A1A1AA] leading-relaxed mb-6">{subtitle}</p>
-
-        {/* Actions */}
         {state === STATE.SUCCESS || state === STATE.ALREADY_VERIFIED ? (
           <Link
             to="/login"
-            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-[#8B5CF6] to-[#DB2777] hover:opacity-90 transition-all"
+            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-[#8B5CF6] to-[#DB2777] hover:opacity-95 shadow-glow-purple transition-all"
           >
             Sign In to Your Account
           </Link>
         ) : state === STATE.EXPIRED ? (
-          <div className="space-y-3">
+          <div className="space-y-4 text-left">
             <ResendVerificationButton />
-            <div>
-              <Link to="/signup" className="text-xs text-[#71717A] hover:text-[#A1A1AA] transition-colors">
+            <div className="text-center">
+              <Link to="/signup" className="text-xs text-[#9494A6] hover:text-[#F8FAFC] transition-colors">
                 Create a new account instead
               </Link>
             </div>
           </div>
         ) : state === STATE.INVALID ? (
-          <div className="space-y-3">
-            <Link
-              to="/login"
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold text-[#F8FAFC] border border-[#2A2038] hover:border-[#5B21B6]/50 hover:bg-[#14101F] transition-all"
-            >
-              Go to Sign In
-            </Link>
+          <div className="space-y-4 text-left">
+            <ResendVerificationButton />
+            <div className="text-center">
+              <Link
+                to="/login"
+                className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl text-sm font-semibold text-[#F8FAFC] border border-[#2A2038] hover:border-[#4C376B] hover:bg-[#1B1429] transition-all"
+              >
+                Go to Sign In
+              </Link>
+            </div>
           </div>
         ) : null}
       </div>
-    </div>
+    </AuthLayout>
   );
 }
 
@@ -176,11 +174,11 @@ function ResendVerificationButton() {
 
   async function handleResend(e) {
     e.preventDefault();
-    if (!email) return;
+    if (!email.trim()) return;
     setLoading(true);
     setError('');
     try {
-      await api.post('/auth/resend-verification', { email });
+      await api.post('/auth/resend-verification', { email: email.trim() });
       setSent(true);
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to resend. Please try again.');
@@ -191,36 +189,30 @@ function ResendVerificationButton() {
 
   if (sent) {
     return (
-      <div className="bg-[#34D399]/10 border border-[#34D399]/30 rounded-2xl p-3 text-xs text-[#34D399]">
-        <HiOutlineCheckCircle size={14} className="inline mr-1.5" />
-        Verification email resent! Check your inbox.
+      <div className="bg-[#34D399]/10 border border-[#34D399]/30 rounded-2xl p-3.5 text-xs text-[#34D399] flex items-center gap-2">
+        <HiOutlineCheckCircle size={16} className="flex-shrink-0" aria-hidden="true" />
+        <span>Verification email resent! Check your inbox.</span>
       </div>
     );
   }
 
   return (
-    <form onSubmit={handleResend} className="space-y-2">
-      <input
-        type="email"
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        placeholder="Enter your email address"
-        className="w-full px-3.5 py-2.5 bg-[#0D0915] border border-[#2A2038] rounded-xl text-[#F8FAFC] placeholder-[#71717A] focus:ring-1 focus:ring-[#8B5CF6] focus:border-[#8B5CF6] focus:outline-none text-xs transition-all"
-        required
-      />
-      {error && <p className="text-xs text-[#FB7185]">{error}</p>}
-      <button
-        type="submit"
-        disabled={loading}
-        className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-[#8B5CF6] to-[#DB2777] hover:opacity-90 disabled:opacity-50 transition-all"
-      >
-        {loading ? (
-          <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-        ) : (
-          <HiOutlineRefresh size={14} />
-        )}
+    <form onSubmit={handleResend} className="space-y-3">
+      <FormField label="Email Address" htmlFor="resend-verify-email" error={error} required>
+        <Input
+          id="resend-verify-email"
+          type="email"
+          icon={HiOutlineMail}
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="you@example.com"
+          required
+        />
+      </FormField>
+      <Button type="submit" loading={loading} className="w-full">
+        {!loading && <HiOutlineRefresh size={15} aria-hidden="true" />}
         {loading ? 'Sending…' : 'Resend Verification Email'}
-      </button>
+      </Button>
     </form>
   );
 }

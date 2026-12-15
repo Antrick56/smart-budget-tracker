@@ -51,67 +51,77 @@ export default function Navbar({
 
   const navRef = useRef(null);
   const storageReadPrefix = `read_notifs_${user?.email || 'guest'}`;
+  const storageDismissedPrefix = `dismissed_notifs_${user?.email || 'guest'}`;
 
-  // Fetch alerts & insights for notifications
+  function safeReadStorageArray(key) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  // Fetch alerts, insights, and live integrity node status for notifications
   useEffect(() => {
     async function loadNotifications() {
       try {
-        const res = await api.get('/ai/insights');
-        if (res.data?.success && res.data.data) {
-          const { alerts = [], insights = [] } = res.data.data;
-          const readIds = JSON.parse(localStorage.getItem(storageReadPrefix) || '[]');
-
-          const list = [
-            ...alerts.map((a) => ({
-              id: a.id,
-              title: a.title,
-              message: a.message,
-              type: a.type || 'warning',
-              category: a.category,
-              time: 'Current Period',
-              read: readIds.includes(a.id),
-            })),
-            {
-              id: 'node_hardhat_31337',
-              title: 'Blockchain Node Active',
-              message: 'Local Hardhat EVM (Chain 31337) anchoring SHA-256 hashes.',
-              type: 'success',
-              time: 'Node Online',
-              read: readIds.includes('node_hardhat_31337'),
-            },
-            ...insights.slice(0, 2).map((ins, i) => ({
-              id: `insight_${i}`,
-              title: ins.title,
-              message: ins.message,
-              type: ins.type || 'info',
-              time: 'Smart Insight',
-              read: readIds.includes(`insight_${i}`),
-            })),
-          ];
-
-          setNotifications(list);
-          setUnreadCount(list.filter((n) => !n.read).length);
-        }
-      } catch (err) {
-        // Fallback default operational notifications
-        setNotifications([
-          {
-            id: 'node_hardhat_31337',
-            title: 'Blockchain Node Active',
-            message: 'Local Hardhat EVM (Chain 31337) anchoring SHA-256 hashes.',
-            type: 'success',
-            time: 'Node Online',
-            read: false,
-          },
+        const [insightsRes, nodeRes] = await Promise.all([
+          api.get('/ai/insights'),
+          api.get('/integrity/status').catch(() => ({ data: { data: { status: 'unconfigured' } } })),
         ]);
-        setUnreadCount(1);
+        const readIds = safeReadStorageArray(storageReadPrefix);
+        const dismissedIds = safeReadStorageArray(storageDismissedPrefix);
+        const nodeData = nodeRes.data?.data;
+
+        const { alerts = [], insights = [] } = insightsRes.data?.data || {};
+        const list = [
+          ...alerts.map((a) => ({
+            id: a.id,
+            title: a.title,
+            message: a.message,
+            type: a.type || 'warning',
+            category: a.category,
+            time: 'Current Period',
+            read: readIds.includes(a.id),
+          })),
+          ...(nodeData?.status === 'online'
+            ? [
+                {
+                  id: `node_${nodeData.chainId || 'evm'}`,
+                  title: 'Blockchain Node Active',
+                  message: `${nodeData.networkName || 'EVM Node'} (Chain ${nodeData.chainId}) anchoring SHA-256 hashes.`,
+                  type: 'success',
+                  time: 'Node Online',
+                  read: readIds.includes(`node_${nodeData.chainId || 'evm'}`),
+                },
+              ]
+            : []),
+          ...insights.slice(0, 2).map((ins, i) => ({
+            id: `insight_${i}`,
+            title: ins.title,
+            message: ins.message,
+            type: ins.type || 'info',
+            time: 'Smart Insight',
+            read: readIds.includes(`insight_${i}`),
+          })),
+        ].filter((item) => !dismissedIds.includes(item.id));
+
+        setNotifications(list);
+        setUnreadCount(list.filter((n) => !n.read).length);
+      } catch (err) {
+        setNotifications([]);
+        setUnreadCount(0);
       }
     }
 
     if (user) {
       loadNotifications();
+    } else {
+      setNotifications([]);
+      setUnreadCount(0);
     }
-  }, [user, pathname]);
+  }, [user, pathname, storageReadPrefix, storageDismissedPrefix]);
 
   // Close popovers on click outside or escape
   useEffect(() => {
@@ -150,20 +160,25 @@ export default function Navbar({
   }
 
   function markAllAsRead() {
-    const existing = JSON.parse(localStorage.getItem(storageReadPrefix) || '[]');
+    const existing = safeReadStorageArray(storageReadPrefix);
     const allIds = notifications.map((n) => n.id);
     const merged = Array.from(new Set([...existing, ...allIds]));
-    localStorage.setItem(storageReadPrefix, JSON.stringify(merged));
+    try {
+      localStorage.setItem(storageReadPrefix, JSON.stringify(merged));
+    } catch {}
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
     setUnreadCount(0);
     toast.success('All notifications marked as read');
   }
 
   function clearNotifications() {
-    const existing = JSON.parse(localStorage.getItem(storageReadPrefix) || '[]');
+    const existingRead = safeReadStorageArray(storageReadPrefix);
+    const existingDismissed = safeReadStorageArray(storageDismissedPrefix);
     const allIds = notifications.map((n) => n.id);
-    const merged = Array.from(new Set([...existing, ...allIds]));
-    localStorage.setItem(storageReadPrefix, JSON.stringify(merged));
+    try {
+      localStorage.setItem(storageReadPrefix, JSON.stringify(Array.from(new Set([...existingRead, ...allIds]))));
+      localStorage.setItem(storageDismissedPrefix, JSON.stringify(Array.from(new Set([...existingDismissed, ...allIds]))));
+    } catch {}
     setNotifications([]);
     setUnreadCount(0);
   }
@@ -202,12 +217,14 @@ export default function Navbar({
             <button
               type="button"
               onClick={handleToggle}
-              className="hidden md:flex items-center justify-center w-8 h-8 rounded-lg text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#1A1224] border border-[#2A2038] hover:border-[#8B5CF6]/40 transition-all duration-200 active:scale-95 flex-shrink-0"
+              className="hidden md:flex items-center justify-center w-8 h-8 rounded-lg text-[#B4B4C0] hover:text-[#F8FAFC] hover:bg-[#1A1224] border border-[#2A2038] hover:border-[#8B5CF6]/40 transition-all duration-200 active:scale-95 flex-shrink-0"
               title={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-expanded={!isSidebarCollapsed}
             >
               <HiOutlineChevronLeft
                 size={16}
+                aria-hidden="true"
                 className={`transition-transform duration-300 ease-in-out ${
                   isSidebarCollapsed ? 'rotate-180' : 'rotate-0'
                 }`}
@@ -218,10 +235,11 @@ export default function Navbar({
             <button
               type="button"
               onClick={() => openMobile(true)}
-              className="md:hidden flex items-center justify-center w-8 h-8 rounded-lg text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#1A1224] border border-[#2A2038] transition-all flex-shrink-0"
+              className="md:hidden flex items-center justify-center w-8 h-8 rounded-lg text-[#B4B4C0] hover:text-[#F8FAFC] hover:bg-[#1A1224] border border-[#2A2038] transition-all flex-shrink-0"
               aria-label="Open navigation menu"
+              aria-expanded={Boolean(isMobileOpen)}
             >
-              <HiOutlineMenu size={20} />
+              <HiOutlineMenu size={20} aria-hidden="true" />
             </button>
 
             {/* Breadcrumb / Title */}
@@ -245,13 +263,14 @@ export default function Navbar({
             <button
               type="button"
               onClick={onOpenCommandCenter}
-              className="w-full flex items-center justify-between px-3.5 py-1.5 rounded-xl bg-[#14101F] hover:bg-[#1B1429] border border-[#2A2038] hover:border-[#8B5CF6]/40 text-xs text-[#71717A] hover:text-[#A1A1AA] transition-all shadow-card group"
+              className="w-full flex items-center justify-between px-3.5 py-1.5 rounded-xl bg-[#14101F] hover:bg-[#1B1429] border border-[#2A2038] hover:border-[#8B5CF6]/40 text-xs text-[#9494A6] hover:text-[#B4B4C0] transition-all shadow-card group"
+              aria-label="Open Command Center search (Ctrl + K)"
             >
               <div className="flex items-center gap-2">
-                <HiOutlineSearch className="text-[#A855F7] group-hover:scale-110 transition-transform" size={16} />
+                <HiOutlineSearch className="text-[#A855F7] group-hover:scale-110 transition-transform" size={16} aria-hidden="true" />
                 <span>Search records or commands...</span>
               </div>
-              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-[10px] font-mono bg-[#0D0915] border border-[#2A2038] rounded text-[#A1A1AA]">
+              <kbd className="hidden sm:inline-block px-1.5 py-0.5 text-xs font-mono bg-[#0D0915] border border-[#2A2038] rounded text-[#B4B4C0]">
                 Ctrl + K
               </kbd>
             </button>
@@ -289,13 +308,15 @@ export default function Navbar({
                   setNotificationsOpen(!notificationsOpen);
                   setUserMenuOpen(false);
                 }}
-                className="relative p-2 rounded-xl text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#1A1224] border border-[#2A2038] transition-all"
+                className="relative p-2 rounded-xl text-[#B4B4C0] hover:text-[#F8FAFC] hover:bg-[#1A1224] border border-[#2A2038] transition-all"
                 title="Notification Center & Alerts"
-                aria-label="Notifications"
+                aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
+                aria-expanded={notificationsOpen}
+                aria-haspopup="menu"
               >
-                <HiOutlineBell size={19} />
+                <HiOutlineBell size={19} aria-hidden="true" />
                 {unreadCount > 0 ? (
-                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#EC4899] text-white font-bold text-[9px] flex items-center justify-center ring-2 ring-[#0D0915] animate-pulse">
+                  <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#EC4899] text-white font-bold text-[10px] tabular-nums flex items-center justify-center ring-2 ring-[#0D0915] animate-pulse">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 ) : (
@@ -310,7 +331,7 @@ export default function Navbar({
                     <div className="flex items-center gap-2">
                       <span className="font-bold text-[#F8FAFC] text-sm">Notifications</span>
                       {unreadCount > 0 && (
-                        <span className="px-2 py-0.5 bg-[#EC4899]/15 text-[#EC4899] font-bold rounded-full text-[10px] border border-[#EC4899]/30">
+                        <span className="px-2 py-0.5 bg-[#EC4899]/15 text-[#EC4899] font-bold rounded-full text-xs border border-[#EC4899]/30 tabular-nums">
                           {unreadCount} unread
                         </span>
                       )}
@@ -320,7 +341,7 @@ export default function Navbar({
                         <button
                           type="button"
                           onClick={markAllAsRead}
-                          className="text-[11px] text-[#A855F7] hover:underline font-semibold"
+                          className="text-xs text-[#C084FC] hover:underline font-semibold"
                         >
                           Mark all read
                         </button>
@@ -328,17 +349,18 @@ export default function Navbar({
                       <button
                         type="button"
                         onClick={clearNotifications}
-                        className="p-1 text-[#71717A] hover:text-[#FB7185] rounded transition"
-                        title="Clear all"
+                        className="p-1 text-[#9494A6] hover:text-[#FB7185] rounded transition"
+                        title="Clear all notifications"
+                        aria-label="Clear all notifications"
                       >
-                        <HiOutlineTrash size={14} />
+                        <HiOutlineTrash size={14} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
 
                   <div className="max-h-72 overflow-y-auto space-y-2.5 pt-3">
                     {notifications.length === 0 ? (
-                      <div className="py-6 text-center text-[#71717A]">
+                      <div className="py-6 text-center text-[#9494A6]">
                         No active notifications or alerts.
                       </div>
                     ) : (
@@ -347,7 +369,7 @@ export default function Navbar({
                           key={item.id}
                           className={`p-3 rounded-xl border transition-all flex items-start gap-2.5 ${
                             item.read
-                              ? 'bg-[#0D0915]/50 border-[#2A2038] text-[#A1A1AA]'
+                              ? 'bg-[#0D0915]/50 border-[#2A2038] text-[#B4B4C0]'
                               : 'bg-[#0D0915] border-[#8B5CF6]/30 text-[#F8FAFC]'
                           }`}
                         >
@@ -361,19 +383,19 @@ export default function Navbar({
                             }`}
                           >
                             {item.type === 'danger' || item.type === 'warning' ? (
-                              <HiOutlineExclamation size={15} />
+                              <HiOutlineExclamation size={15} aria-hidden="true" />
                             ) : (
-                              <HiOutlineShieldCheck size={15} />
+                              <HiOutlineShieldCheck size={15} aria-hidden="true" />
                             )}
                           </div>
                           <div className="flex-1 min-w-0">
                             <div className="flex items-center justify-between gap-1">
                               <p className="font-bold text-xs truncate">{item.title}</p>
-                              <span className="text-[10px] text-[#71717A] flex-shrink-0">
+                              <span className="text-xs text-[#9494A6] flex-shrink-0">
                                 {item.time}
                               </span>
                             </div>
-                            <p className="text-[11px] text-[#A1A1AA] mt-0.5 leading-snug">
+                            <p className="text-xs text-[#B4B4C0] mt-0.5 leading-snug">
                               {item.message}
                             </p>
                           </div>

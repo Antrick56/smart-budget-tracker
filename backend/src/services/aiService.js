@@ -288,12 +288,13 @@ function detectRecurringTransactions(transactions = []) {
     const cat = (tx.category_name || '').toLowerCase();
     const matchedKeyword = recurringKeywords.find((kw) => note.includes(kw) || cat.includes(kw));
 
-    const key = matchedKeyword || `${tx.category_id || cat}_${Math.round(Number(tx.amount || 0) / 100) * 100}`;
+    const key = `${tx.type || 'expense'}::${matchedKeyword || `${tx.category_id || cat}_${Math.round(Number(tx.amount || 0) / 100) * 100}`}`;
 
     if (!candidateMap[key]) {
       candidateMap[key] = {
         name: tx.note || tx.category_name || 'Recurring Item',
         amount: Number(tx.amount || 0),
+        latestDateStr: tx.date || '',
         type: tx.type,
         category: tx.category_name || 'General',
         count: 0,
@@ -304,8 +305,11 @@ function detectRecurringTransactions(transactions = []) {
 
     candidateMap[key].count += 1;
     candidateMap[key].dates.push(tx.date);
-    // Track most recent amount
-    candidateMap[key].amount = Number(tx.amount || 0);
+    // Track genuinely most recent amount by comparing YYYY-MM-DD dates
+    if (tx.date && (!candidateMap[key].latestDateStr || tx.date >= candidateMap[key].latestDateStr)) {
+      candidateMap[key].latestDateStr = tx.date;
+      candidateMap[key].amount = Number(tx.amount || 0);
+    }
   });
 
   const recurringItems = Object.values(candidateMap)
@@ -321,11 +325,11 @@ function detectRecurringTransactions(transactions = []) {
         if (diffDays / (item.dates.length - 1) < 14) frequency = 'Weekly';
       }
 
-      // Next expected date approx 30 days after latest
+      // Next expected date computed strictly in UTC to avoid DST off-by-one shifts
       const latestDateStr = item.dates.slice().sort().reverse()[0];
-      const latestDate = latestDateStr ? new Date(latestDateStr) : new Date();
-      const nextExpected = new Date(latestDate);
-      nextExpected.setDate(nextExpected.getDate() + (frequency === 'Weekly' ? 7 : 30));
+      const latestDate = latestDateStr ? new Date(`${latestDateStr}T00:00:00Z`) : new Date();
+      const nextExpected = new Date(latestDate.getTime());
+      nextExpected.setUTCDate(nextExpected.getUTCDate() + (frequency === 'Weekly' ? 7 : 30));
 
       return {
         name: item.name,
@@ -418,7 +422,15 @@ async function processChatMessage(userId, message) {
     supabase.from('categories').select('*').eq('user_id', userId),
   ]);
 
-  const goals = goalsRes.data || [];
+  if (goalsRes.error) throw goalsRes.error;
+  if (userCategoriesRes.error) throw userCategoriesRes.error;
+
+  const goals = (goalsRes.data || []).map((g) => {
+    const target = parseFloat(g.target_amount || 0);
+    const current = parseFloat(g.current_amount || 0);
+    const progress = target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0;
+    return { ...g, target_amount: target, current_amount: current, progress };
+  });
   const recentTxs = recentTxRes.data || [];
   const categories = userCategoriesRes.data || [];
 
@@ -479,10 +491,20 @@ async function processChatMessage(userId, message) {
       catName = budgetMatch[1].trim();
     }
     const amount = parseFloat(amountStr.replace(/,/g, ''));
-    const matchedCategory = categories.find((c) => c.name.toLowerCase().includes(catName.toLowerCase()) && c.type === 'expense') ||
-                            categories.find((c) => c.type === 'expense');
+    const expenseCategories = categories.filter((c) => c.type === 'expense');
+    const matchedCategory = expenseCategories.find((c) =>
+      c.name.toLowerCase().includes(catName.toLowerCase())
+    );
 
-    if (matchedCategory && amount > 0) {
+    if (!matchedCategory) {
+      const available = expenseCategories.map((c) => c.name).join(', ') || 'none created yet';
+      return {
+        text: `I could not find an expense category matching "${catName}". Your current expense categories are: ${available}.`,
+        action: { type: 'navigate', route: '/categories', label: 'Manage Categories' },
+      };
+    }
+
+    if (amount > 0) {
       return {
         text: `I have prepared a proposal to establish this budget cap. Please confirm below before it is executed:`,
         proposal: {

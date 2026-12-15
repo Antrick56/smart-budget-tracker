@@ -1,69 +1,115 @@
 const { supabase } = require('../config/supabase');
+const { fetchAllRows, parseIntRangeParam, roundCurrency } = require('../utils/queryHelpers');
+
+/**
+ * Compute consistent spending metrics for a single budget row given matching expense transactions.
+ */
+function _formatBudgetWithMetrics(b, txs) {
+  const limit = roundCurrency(parseFloat(b.limit_amount));
+  const rawSpent = (txs || [])
+    .filter((t) => {
+      if (t.category_id !== b.category_id) return false;
+      if (!t.date) return false;
+      const [yStr, mStr] = t.date.split('-');
+      const tYear = parseInt(yStr, 10);
+      const tMonth = parseInt(mStr, 10);
+      return tYear === b.year && tMonth === b.month;
+    })
+    .reduce((sum, t) => sum + parseFloat(t.amount || 0), 0);
+
+  const spent = roundCurrency(rawSpent);
+  const remaining = roundCurrency(limit - spent);
+  const utilization = limit > 0 ? Math.round((spent / limit) * 100) : 0;
+  const status = spent > limit ? 'overspent' : spent === limit ? 'at_limit' : 'on_track';
+
+  return {
+    id: b.id,
+    user_id: b.user_id,
+    category_id: b.category_id,
+    category_name: b.categories ? b.categories.name : (b.category_name || ''),
+    month: b.month,
+    year: b.year,
+    limit_amount: limit,
+    spent,
+    remaining,
+    utilization,
+    status,
+    created_at: b.created_at,
+  };
+}
+
+/**
+ * Compute inclusive YYYY-MM-DD month range bounds.
+ */
+function _getMonthBounds(year, month) {
+  const mStr = String(month).padStart(2, '0');
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    start: `${year}-${mStr}-01`,
+    end: `${year}-${mStr}-${String(lastDay).padStart(2, '0')}`,
+  };
+}
 
 /**
  * Get all budgets for a user, with spent amount calculated from transactions.
  */
-async function list(userId, query) {
-  let budgetQuery = supabase
-    .from('budgets')
-    .select(
+async function list(userId, query = {}) {
+  const monthFilter = query.month !== undefined && query.month !== ''
+    ? parseIntRangeParam(query.month, 'month', 1, 12)
+    : null;
+  const yearFilter = query.year !== undefined && query.year !== ''
+    ? parseIntRangeParam(query.year, 'year', 2000, 2100)
+    : null;
+
+  const budgets = await fetchAllRows((from, to) => {
+    let budgetQuery = supabase
+      .from('budgets')
+      .select(
+        `
+        id, user_id, category_id, month, year, limit_amount, created_at,
+        categories (name)
       `
-      id, user_id, category_id, month, year, limit_amount, created_at,
-      categories (name)
-    `
-    )
-    .eq('user_id', userId);
+      )
+      .eq('user_id', userId);
 
-  if (query.month) budgetQuery = budgetQuery.eq('month', Number(query.month));
-  if (query.year) budgetQuery = budgetQuery.eq('year', Number(query.year));
+    if (monthFilter !== null) budgetQuery = budgetQuery.eq('month', monthFilter);
+    if (yearFilter !== null) budgetQuery = budgetQuery.eq('year', yearFilter);
 
-  const { data: budgets, error: bErr } = await budgetQuery
-    .order('year', { ascending: false })
-    .order('month', { ascending: false });
-
-  if (bErr) throw bErr;
-
-  // Fetch expense transactions for the user
-  const { data: txs, error: txErr } = await supabase
-    .from('transactions')
-    .select('category_id, amount, date')
-    .eq('user_id', userId)
-    .eq('type', 'expense');
-
-  if (txErr) throw txErr;
-
-  return (budgets || []).map((b) => {
-    const limit = parseFloat(b.limit_amount);
-    const spent = (txs || [])
-      .filter((t) => {
-        if (t.category_id !== b.category_id) return false;
-        if (!t.date) return false;
-        const [yStr, mStr] = t.date.split('-');
-        const tYear = parseInt(yStr, 10);
-        const tMonth = parseInt(mStr, 10);
-        return tYear === b.year && tMonth === b.month;
-      })
-      .reduce((sum, t) => sum + parseFloat(t.amount || 0), 0);
-
-    const remaining = limit - spent;
-    const utilization = limit > 0 ? Math.round((spent / limit) * 100) : 0;
-    const status = spent > limit ? 'overspent' : spent === limit ? 'at_limit' : 'on_track';
-
-    return {
-      id: b.id,
-      user_id: b.user_id,
-      category_id: b.category_id,
-      category_name: b.categories ? b.categories.name : '',
-      month: b.month,
-      year: b.year,
-      limit_amount: limit,
-      spent,
-      remaining,
-      utilization,
-      status,
-      created_at: b.created_at,
-    };
+    return budgetQuery
+      .order('year', { ascending: false })
+      .order('month', { ascending: false })
+      .order('id', { ascending: true })
+      .range(from, to);
   });
+
+  // Fetch matching expense transactions across all pages (bounded if year/month specified)
+  let dateStart = null;
+  let dateEnd = null;
+  if (yearFilter !== null) {
+    if (monthFilter !== null) {
+      const bounds = _getMonthBounds(yearFilter, monthFilter);
+      dateStart = bounds.start;
+      dateEnd = bounds.end;
+    } else {
+      dateStart = `${yearFilter}-01-01`;
+      dateEnd = `${yearFilter}-12-31`;
+    }
+  }
+
+  const txs = await fetchAllRows((from, to) => {
+    let txQuery = supabase
+      .from('transactions')
+      .select('category_id, amount, date')
+      .eq('user_id', userId)
+      .eq('type', 'expense');
+
+    if (dateStart) txQuery = txQuery.gte('date', dateStart);
+    if (dateEnd) txQuery = txQuery.lte('date', dateEnd);
+
+    return txQuery.order('id', { ascending: true }).range(from, to);
+  });
+
+  return budgets.map((b) => _formatBudgetWithMetrics(b, txs));
 }
 
 /**
@@ -98,26 +144,7 @@ async function create(userId, data) {
   }
 
   // Verify category ownership and ensure it's an expense category
-  const { data: cat, error: catErr } = await supabase
-    .from('categories')
-    .select('id, type')
-    .eq('id', categoryId)
-    .eq('user_id', userId)
-    .maybeSingle();
-
-  if (catErr) throw catErr;
-
-  if (!cat) {
-    const err = new Error('Category not found or does not belong to you.');
-    err.statusCode = 400;
-    throw err;
-  }
-
-  if (cat.type !== 'expense') {
-    const err = new Error('Budgets can only be created for expense categories.');
-    err.statusCode = 400;
-    throw err;
-  }
+  await _assertExpenseCategory(userId, categoryId);
 
   const { data: budget, error } = await supabase
     .from('budgets')
@@ -144,6 +171,32 @@ async function create(userId, data) {
     ...budget,
     limit_amount: parseFloat(budget.limit_amount),
   };
+}
+
+/**
+ * Validate that a category exists, belongs to the user, and is an expense category.
+ */
+async function _assertExpenseCategory(userId, categoryId) {
+  const { data: cat, error: catErr } = await supabase
+    .from('categories')
+    .select('id, type')
+    .eq('id', categoryId)
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (catErr) throw catErr;
+
+  if (!cat) {
+    const err = new Error('Category not found or does not belong to you.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (cat.type !== 'expense') {
+    const err = new Error('Budgets can only be created for expense categories.');
+    err.statusCode = 400;
+    throw err;
+  }
 }
 
 /**
@@ -180,6 +233,7 @@ async function update(userId, budgetId, data) {
       err.statusCode = 400;
       throw err;
     }
+    await _assertExpenseCategory(userId, categoryId);
     updates.category_id = categoryId;
   }
   if (data.month !== undefined) {
@@ -210,12 +264,18 @@ async function update(userId, budgetId, data) {
     updates.limit_amount = limitAmount;
   }
 
+  if (Object.keys(updates).length === 0) {
+    const err = new Error('No valid fields provided for update.');
+    err.statusCode = 400;
+    throw err;
+  }
+
   const { data: budget, error } = await supabase
     .from('budgets')
     .update(updates)
     .eq('id', id)
     .eq('user_id', userId)
-    .select()
+    .select('id, user_id, category_id, month, year, limit_amount, created_at, categories (name)')
     .single();
 
   if (error) {
@@ -227,10 +287,21 @@ async function update(userId, budgetId, data) {
     throw error;
   }
 
-  return {
-    ...budget,
-    limit_amount: parseFloat(budget.limit_amount),
-  };
+  const bounds = _getMonthBounds(budget.year, budget.month);
+  const txs = await fetchAllRows((from, to) =>
+    supabase
+      .from('transactions')
+      .select('category_id, amount, date')
+      .eq('user_id', userId)
+      .eq('type', 'expense')
+      .eq('category_id', budget.category_id)
+      .gte('date', bounds.start)
+      .lte('date', bounds.end)
+      .order('id', { ascending: true })
+      .range(from, to)
+  );
+
+  return _formatBudgetWithMetrics(budget, txs);
 }
 
 /**

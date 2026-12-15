@@ -10,14 +10,12 @@ import {
   HiOutlineDownload,
   HiOutlineShieldCheck,
   HiOutlineCheck,
-  HiOutlineEye,
-  HiOutlineEyeOff,
   HiOutlineExclamationCircle,
   HiOutlineCalendar,
   HiOutlineSparkles,
-  HiOutlineRefresh,
   HiOutlineTrash,
 } from 'react-icons/hi';
+import { Modal, Button, FormField, Input, StatusBadge } from '../components/ui';
 
 export default function SettingsPage() {
   const { user, refreshProfile, updateProfile } = useAuth();
@@ -47,9 +45,6 @@ export default function SettingsPage() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [showCurrentPw, setShowCurrentPw] = useState(false);
-  const [showNewPw, setShowNewPw] = useState(false);
-  const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [passwordSaving, setPasswordSaving] = useState(false);
 
   // Export / Data state
@@ -219,13 +214,15 @@ export default function SettingsPage() {
     setExportingJson(true);
     try {
       const res = await api.get('/auth/export-all');
-      const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(res.data, null, 2));
+      const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: 'application/json' });
+      const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = dataStr;
+      a.href = url;
       a.download = `budgettracker_account_backup_${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
       toast.success('Complete account backup JSON exported!');
     } catch (err) {
       toast.error('Failed to export account backup.');
@@ -288,7 +285,11 @@ export default function SettingsPage() {
       </div>
 
       {/* Settings Navigation Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-[#2A2038] no-scrollbar">
+      <div
+        role="tablist"
+        aria-label="Settings sections"
+        className="flex items-center gap-2 overflow-x-auto pb-1 border-b border-[#2A2038] no-scrollbar"
+      >
         {tabs.map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -296,17 +297,19 @@ export default function SettingsPage() {
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
               className={`
                 flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all duration-200
                 ${
                   isActive
                     ? 'bg-[#2A1747] text-[#F8FAFC] border border-[#8B5CF6]/40 shadow-glow-purple'
-                    : 'text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#1A1224] border border-transparent'
+                    : 'text-[#B4B4C0] hover:text-[#F8FAFC] hover:bg-[#1A1224] border border-transparent'
                 }
               `}
             >
-              <Icon size={16} className={isActive ? 'text-[#A855F7]' : 'text-[#71717A]'} />
+              <Icon size={16} className={isActive ? 'text-[#A855F7]' : 'text-[#9494A6]'} aria-hidden="true" />
               <span>{tab.label}</span>
             </button>
           );
@@ -331,13 +334,22 @@ export default function SettingsPage() {
                       Verified Account
                     </span>
                   ) : user?.is_email_verified === false ? (
-                    <a
-                      href="/verify-email"
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!user?.email) return;
+                        try {
+                          const res = await api.post('/auth/resend-verification', { email: user.email });
+                          toast.success(res.data?.message || 'Verification link sent!');
+                        } catch (err) {
+                          toast.error(err.response?.data?.message || 'Failed to resend verification email.');
+                        }
+                      }}
                       className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#F59E0B]/15 text-[#F59E0B] border border-[#F59E0B]/30 hover:bg-[#F59E0B]/25 transition-all flex items-center gap-1.5"
                     >
                       <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] animate-pulse" />
-                      Unverified (Click to Verify)
-                    </a>
+                      Unverified (Resend Link)
+                    </button>
                   ) : (
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-[#71717A]/15 text-[#A1A1AA] border border-[#71717A]/30 flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#71717A]" />
@@ -352,57 +364,42 @@ export default function SettingsPage() {
             </div>
 
             <form onSubmit={handleProfileSubmit} className="mt-6 space-y-5">
-              <div>
-                <label className="block text-xs font-semibold text-[#A1A1AA] uppercase tracking-wider mb-2">
-                  Full Name (Permitted Field)
-                </label>
-                <input
+              <FormField
+                label="Full Name"
+                htmlFor="settings-full-name"
+                hint="Displayed on your dashboard, notifications, and exported reports."
+                required
+              >
+                <Input
+                  id="settings-full-name"
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   maxLength={100}
                   required
                   placeholder="Your full name"
-                  className="w-full px-4 py-3 bg-[#0D0915] border border-[#2A2038] focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] rounded-xl text-sm text-[#F8FAFC] outline-none transition"
                 />
-                <p className="text-[11px] text-[#71717A] mt-1.5">
-                  This name is displayed on your personal dashboard, notifications, and export reports.
-                </p>
-              </div>
+              </FormField>
 
-              <div>
-                <label className="block text-xs font-semibold text-[#71717A] uppercase tracking-wider mb-2">
-                  Email Address (Primary Login ID)
-                </label>
-                <input
+              <FormField
+                label="Email Address (Primary Login ID)"
+                htmlFor="settings-email"
+                hint="Email address is locked to preserve audit continuity."
+              >
+                <Input
+                  id="settings-email"
                   type="email"
                   value={user?.email || ''}
                   disabled
-                  className="w-full px-4 py-3 bg-[#0D0915]/50 border border-[#2A2038]/50 rounded-xl text-sm text-[#71717A] cursor-not-allowed font-mono"
+                  className="opacity-70 cursor-not-allowed font-mono"
                 />
-                <p className="text-[11px] text-[#71717A] mt-1.5">
-                  Email address is locked to maintain cryptographic integrity records and audit continuity.
-                </p>
-              </div>
+              </FormField>
 
               <div className="pt-2 flex justify-end">
-                <button
-                  type="submit"
-                  disabled={profileSaving}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] hover:from-[#7C3AED] hover:to-[#6D28D9] text-white rounded-xl text-xs font-bold shadow-glow-purple transition active:scale-95 disabled:opacity-50"
-                >
-                  {profileSaving ? (
-                    <>
-                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Saving Changes...</span>
-                    </>
-                  ) : (
-                    <>
-                      <HiOutlineCheck size={16} />
-                      <span>Save Profile Changes</span>
-                    </>
-                  )}
-                </button>
+                <Button type="submit" loading={profileSaving}>
+                  {!profileSaving && <HiOutlineCheck size={16} aria-hidden="true" />}
+                  {profileSaving ? 'Saving Changes...' : 'Save Profile Changes'}
+                </Button>
               </div>
             </form>
           </div>
@@ -426,54 +423,56 @@ export default function SettingsPage() {
                 {Object.values(SUPPORTED_CURRENCIES).map((curr) => {
                   const isSelected = selectedCurrency === curr.code;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={curr.code}
+                      aria-pressed={isSelected}
                       onClick={() => setSelectedCurrency(curr.code)}
                       className={`
-                        p-3.5 rounded-2xl border cursor-pointer transition-all duration-200 flex items-center justify-between
+                        p-3.5 rounded-2xl border text-left transition-all duration-200 flex items-center justify-between
                         ${
                           isSelected
                             ? 'bg-[#2A1747] border-[#8B5CF6] shadow-glow-purple text-[#F8FAFC]'
-                            : 'bg-[#0D0915] border-[#2A2038] hover:border-[#8B5CF6]/40 text-[#A1A1AA]'
+                            : 'bg-[#0D0915] border-[#2A2038] hover:border-[#8B5CF6]/40 text-[#B4B4C0]'
                         }
                       `}
                     >
-                      <div className="flex items-center gap-3">
-                        <span className="w-8 h-8 rounded-xl bg-[#14101F] border border-[#2A2038] flex items-center justify-center font-bold text-sm text-[#A855F7]">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <span className="w-8 h-8 rounded-xl bg-[#14101F] border border-[#2A2038] flex items-center justify-center font-bold text-sm text-[#C084FC] flex-shrink-0">
                           {curr.symbol}
                         </span>
-                        <div>
+                        <div className="min-w-0">
                           <p className="text-xs font-bold text-[#F8FAFC]">{curr.code}</p>
-                          <p className="text-[10px] text-[#71717A] truncate">{curr.name}</p>
+                          <p className="text-xs text-[#9494A6] truncate">{curr.name}</p>
                         </div>
                       </div>
-                      {isSelected && <HiOutlineCheck className="text-[#34D399]" size={18} />}
-                    </div>
+                      {isSelected && <HiOutlineCheck className="text-[#34D399] flex-shrink-0" size={18} aria-hidden="true" />}
+                    </button>
                   );
                 })}
               </div>
 
               {/* Currency Live Preview */}
               <div className="p-4 rounded-2xl bg-[#0D0915] border border-[#2A2038] space-y-2">
-                <span className="text-[10px] font-bold text-[#A855F7] uppercase tracking-wider">
+                <span className="text-xs font-bold text-[#C084FC] uppercase tracking-wider">
                   Live Currency Preview
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                   <div className="p-2.5 rounded-xl bg-[#14101F] border border-[#2A2038]">
-                    <span className="text-[10px] text-[#71717A]">Net Balance</span>
-                    <p className="text-sm font-bold text-[#34D399]">
+                    <span className="text-xs text-[#9494A6]">Net Balance</span>
+                    <p className="text-sm font-bold text-[#34D399] tabular-nums">
                       {formatCurrency(32200, selectedCurrency)}
                     </p>
                   </div>
                   <div className="p-2.5 rounded-xl bg-[#14101F] border border-[#2A2038]">
-                    <span className="text-[10px] text-[#71717A]">Monthly Spending Cap</span>
-                    <p className="text-sm font-bold text-[#A855F7]">
+                    <span className="text-xs text-[#9494A6]">Monthly Spending Cap</span>
+                    <p className="text-sm font-bold text-[#C084FC] tabular-nums">
                       {formatCurrency(50000, selectedCurrency)}
                     </p>
                   </div>
                   <div className="p-2.5 rounded-xl bg-[#14101F] border border-[#2A2038]">
-                    <span className="text-[10px] text-[#71717A]">Sample Transaction</span>
-                    <p className="text-sm font-bold text-[#FB7185]">
+                    <span className="text-xs text-[#9494A6]">Sample Transaction</span>
+                    <p className="text-sm font-bold text-[#FB7185] tabular-nums">
                       -{formatCurrency(3200, selectedCurrency)}
                     </p>
                   </div>
@@ -485,7 +484,7 @@ export default function SettingsPage() {
             <div className="bg-[#14101F] rounded-3xl border border-[#2A2038] p-6 sm:p-7 shadow-card space-y-6">
               <div>
                 <h3 className="text-base font-bold text-[#F8FAFC]">Date Format</h3>
-                <p className="text-xs text-[#A1A1AA] mt-0.5">
+                <p className="text-xs text-[#B4B4C0] mt-0.5">
                   Select your preferred date display notation throughout transaction rows, goal target dates, and report periods.
                 </p>
               </div>
@@ -494,45 +493,43 @@ export default function SettingsPage() {
                 {SUPPORTED_DATE_FORMATS.map((fmt) => {
                   const isSelected = selectedDateFormat === fmt.id;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={fmt.id}
+                      aria-pressed={isSelected}
                       onClick={() => setSelectedDateFormat(fmt.id)}
                       className={`
-                        p-3.5 rounded-2xl border cursor-pointer transition-all duration-200 flex items-center justify-between
+                        p-3.5 rounded-2xl border text-left transition-all duration-200 flex items-center justify-between
                         ${
                           isSelected
                             ? 'bg-[#2A1747] border-[#8B5CF6] shadow-glow-purple text-[#F8FAFC]'
-                            : 'bg-[#0D0915] border-[#2A2038] hover:border-[#8B5CF6]/40 text-[#A1A1AA]'
+                            : 'bg-[#0D0915] border-[#2A2038] hover:border-[#8B5CF6]/40 text-[#B4B4C0]'
                         }
                       `}
                     >
                       <div className="flex items-center gap-3">
                         <div className="p-2 rounded-xl bg-[#14101F] text-[#A855F7] border border-[#2A2038]">
-                          <HiOutlineCalendar size={18} />
+                          <HiOutlineCalendar size={18} aria-hidden="true" />
                         </div>
                         <div>
                           <p className="text-xs font-bold text-[#F8FAFC]">{fmt.label}</p>
-                          <p className="text-[11px] text-[#A1A1AA] font-mono mt-0.5">
+                          <p className="text-xs text-[#B4B4C0] font-mono mt-0.5 tabular-nums">
                             Today: {formatDate(new Date().toISOString(), fmt.id)}
                           </p>
                         </div>
                       </div>
-                      {isSelected && <HiOutlineCheck className="text-[#34D399]" size={18} />}
-                    </div>
+                      {isSelected && <HiOutlineCheck className="text-[#34D399]" size={18} aria-hidden="true" />}
+                    </button>
                   );
                 })}
               </div>
             </div>
 
             <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={prefsSaving}
-                className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] hover:from-[#7C3AED] hover:to-[#6D28D9] text-white rounded-xl text-xs font-bold shadow-glow-purple transition active:scale-95 disabled:opacity-50"
-              >
-                <HiOutlineCheck size={16} />
-                <span>Save & Apply Preferences</span>
-              </button>
+              <Button type="submit" loading={prefsSaving}>
+                <HiOutlineCheck size={16} aria-hidden="true" />
+                Save & Apply Preferences
+              </Button>
             </div>
           </form>
         </div>
@@ -556,99 +553,50 @@ export default function SettingsPage() {
             </div>
 
             <form onSubmit={handlePasswordSubmit} className="mt-6 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-[#A1A1AA] uppercase tracking-wider mb-2">
-                  Current Password
-                </label>
-                <div className="relative">
-                  <input
-                    type={showCurrentPw ? 'text' : 'password'}
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    required
-                    placeholder="Enter existing password"
-                    className="w-full px-4 py-3 bg-[#0D0915] border border-[#2A2038] focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] rounded-xl text-sm text-[#F8FAFC] outline-none transition pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowCurrentPw(!showCurrentPw)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-[#A1A1AA] transition"
-                  >
-                    {showCurrentPw ? <HiOutlineEyeOff size={18} /> : <HiOutlineEye size={18} />}
-                  </button>
-                </div>
-              </div>
+              <FormField label="Current Password" htmlFor="settings-current-pw" required>
+                <Input
+                  id="settings-current-pw"
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  required
+                  placeholder="Enter existing password"
+                />
+              </FormField>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] uppercase tracking-wider mb-2">
-                    New Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showNewPw ? 'text' : 'password'}
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      required
-                      minLength={6}
-                      maxLength={100}
-                      placeholder="Minimum 6 characters"
-                      className="w-full px-4 py-3 bg-[#0D0915] border border-[#2A2038] focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] rounded-xl text-sm text-[#F8FAFC] outline-none transition pr-10"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPw(!showNewPw)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-[#A1A1AA] transition"
-                    >
-                      {showNewPw ? <HiOutlineEyeOff size={18} /> : <HiOutlineEye size={18} />}
-                    </button>
-                  </div>
-                </div>
+                <FormField label="New Password" htmlFor="settings-new-pw" hint="6 to 72 characters" required>
+                  <Input
+                    id="settings-new-pw"
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    required
+                    minLength={6}
+                    maxLength={72}
+                    placeholder="Minimum 6 characters"
+                  />
+                </FormField>
 
-                <div>
-                  <label className="block text-xs font-semibold text-[#A1A1AA] uppercase tracking-wider mb-2">
-                    Confirm New Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showConfirmPw ? 'text' : 'password'}
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      required
-                      minLength={6}
-                      maxLength={100}
-                      placeholder="Repeat new password"
-                      className="w-full px-4 py-3 bg-[#0D0915] border border-[#2A2038] focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] rounded-xl text-sm text-[#F8FAFC] outline-none transition pr-10"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPw(!showConfirmPw)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#71717A] hover:text-[#A1A1AA] transition"
-                    >
-                      {showConfirmPw ? <HiOutlineEyeOff size={18} /> : <HiOutlineEye size={18} />}
-                    </button>
-                  </div>
-                </div>
+                <FormField label="Confirm New Password" htmlFor="settings-confirm-pw" required>
+                  <Input
+                    id="settings-confirm-pw"
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                    minLength={6}
+                    maxLength={72}
+                    placeholder="Repeat new password"
+                  />
+                </FormField>
               </div>
 
               <div className="pt-3 flex justify-end">
-                <button
-                  type="submit"
-                  disabled={passwordSaving}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-[#8B5CF6] to-[#7C3AED] hover:from-[#7C3AED] hover:to-[#6D28D9] text-white rounded-xl text-xs font-bold shadow-glow-purple transition active:scale-95 disabled:opacity-50"
-                >
-                  {passwordSaving ? (
-                    <>
-                      <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Updating Password...</span>
-                    </>
-                  ) : (
-                    <>
-                      <HiOutlineShieldCheck size={16} />
-                      <span>Update Password</span>
-                    </>
-                  )}
-                </button>
+                <Button type="submit" loading={passwordSaving}>
+                  {!passwordSaving && <HiOutlineShieldCheck size={16} aria-hidden="true" />}
+                  {passwordSaving ? 'Updating Password...' : 'Update Password'}
+                </Button>
               </div>
             </form>
           </div>
@@ -815,55 +763,47 @@ export default function SettingsPage() {
       )}
 
       {/* Confirmation Modal for Destructive Actions */}
-      {dangerModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-[#14101F] rounded-3xl max-w-md w-full p-6 shadow-2xl border border-[#FB7185]/40 animate-modal">
-            <div className="flex items-center gap-3 pb-3 border-b border-[#2A2038]">
-              <div className="p-2 rounded-xl bg-[#FB7185]/15 text-[#FB7185]">
-                <HiOutlineTrash size={22} />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-[#FB7185]">Confirm Irreversible Action</h3>
-                <p className="text-xs text-[#A1A1AA]">Please verify your intent</p>
-              </div>
-            </div>
+      <Modal
+        isOpen={dangerModalOpen}
+        onClose={() => setDangerModalOpen(false)}
+        title="Confirm Irreversible Action"
+        subtitle="Please verify your intent before deleting ledger records"
+        icon={HiOutlineTrash}
+        size="md"
+      >
+        <div className="space-y-4 text-xs text-[#B4B4C0]">
+          <p className="leading-relaxed">
+            This action will permanently delete all recorded transactions for your account. This action cannot be undone.
+          </p>
+          <FormField
+            label="Type CONFIRM DELETE to proceed"
+            htmlFor="settings-danger-confirm"
+          >
+            <Input
+              id="settings-danger-confirm"
+              type="text"
+              value={confirmInput}
+              onChange={(e) => setConfirmInput(e.target.value)}
+              placeholder="CONFIRM DELETE"
+              className="font-mono"
+            />
+          </FormField>
 
-            <div className="py-4 space-y-3 text-xs text-[#A1A1AA]">
-              <p className="leading-relaxed">
-                This action will delete all recorded transactions for your account. This action cannot be undone.
-              </p>
-              <div className="p-3 bg-[#0D0915] rounded-xl border border-[#2A2038]">
-                <p className="text-[11px] text-[#71717A]">To confirm, type <span className="font-mono text-[#FB7185] font-bold">CONFIRM DELETE</span> below:</p>
-                <input
-                  type="text"
-                  value={confirmInput}
-                  onChange={(e) => setConfirmInput(e.target.value)}
-                  placeholder="CONFIRM DELETE"
-                  className="mt-2 w-full px-3 py-2 bg-[#14101F] border border-[#2A2038] focus:border-[#FB7185] rounded-lg text-xs text-[#F8FAFC] font-mono outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="pt-3 border-t border-[#2A2038] flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={() => setDangerModalOpen(false)}
-                className="px-4 py-2 bg-[#1B1429] hover:bg-[#2A2038] text-[#A1A1AA] hover:text-[#F8FAFC] rounded-xl text-xs font-semibold transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={confirmInput !== 'CONFIRM DELETE' || dangerProcessing}
-                onClick={executeDangerAction}
-                className="px-4 py-2 bg-[#FB7185] hover:bg-[#F43F5E] text-white rounded-xl text-xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {dangerProcessing ? 'Deleting...' : 'Permanently Delete'}
-              </button>
-            </div>
+          <div className="pt-3 border-t border-[#2A2038] flex items-center justify-end gap-2.5">
+            <Button variant="secondary" onClick={() => setDangerModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={dangerProcessing}
+              disabled={confirmInput !== 'CONFIRM DELETE'}
+              onClick={executeDangerAction}
+            >
+              {dangerProcessing ? 'Deleting...' : 'Permanently Delete'}
+            </Button>
           </div>
         </div>
-      )}
+      </Modal>
     </div>
   );
 }

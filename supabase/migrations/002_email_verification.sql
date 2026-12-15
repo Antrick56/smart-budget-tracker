@@ -1,18 +1,3 @@
--- =============================================================
--- Migration: 002_email_verification.sql
--- Description: Adds is_email_verified column to users and
---              creates email_verification_tokens table.
--- =============================================================
--- INSTRUCTIONS TO APPLY:
--- 1. Log in to your Supabase project dashboard (https://supabase.com/dashboard).
--- 2. Navigate to SQL Editor -> New Query.
--- 3. Paste the contents of this file and click "Run".
--- 4. Verify completion via:
---      SELECT column_name, data_type, column_default 
---      FROM information_schema.columns 
---      WHERE table_name = 'users' AND column_name = 'is_email_verified';
--- =============================================================
-
 -- Step 1: Add is_email_verified column to users table with DEFAULT FALSE
 ALTER TABLE public.users
   ADD COLUMN IF NOT EXISTS is_email_verified BOOLEAN NOT NULL DEFAULT FALSE;

@@ -1,7 +1,7 @@
 const transactionService = require('../services/transactionService');
 const { toCsv } = require('../utils/csv');
 const { logAudit } = require('./auditHelper');
-const { anchorTransactionAsync } = require('../services/integrityService');
+const { anchorTransactionAsync, getIntegrityRecord } = require('../services/integrityService');
 
 async function list(req, res, next) {
   try {
@@ -45,6 +45,27 @@ async function create(req, res, next) {
 
 async function update(req, res, next) {
   try {
+    const id = parseInt(req.params.id, 10);
+    if (!isNaN(id) && id > 0) {
+      const existingTx = await transactionService.getById(req.user.id, id);
+      const localRecord = await getIntegrityRecord(existingTx.id);
+      if (localRecord && localRecord.status === 'CONFIRMED') {
+        const hashedFieldChanged =
+          (req.body.amount !== undefined && parseFloat(req.body.amount) !== parseFloat(existingTx.amount)) ||
+          (req.body.type !== undefined && req.body.type !== existingTx.type) ||
+          (req.body.category_id !== undefined && parseInt(req.body.category_id, 10) !== existingTx.category_id) ||
+          (req.body.date !== undefined && req.body.date !== existingTx.date);
+
+        if (hashedFieldChanged) {
+          return res.status(409).json({
+            success: false,
+            message:
+              'Cannot modify amount, type, category, or date of a blockchain-confirmed transaction. Note edits remain permitted.',
+          });
+        }
+      }
+    }
+
     const tx = await transactionService.update(req.user.id, req.params.id, req.body);
     await logAudit(
       req.user.id,

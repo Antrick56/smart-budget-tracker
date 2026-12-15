@@ -2,11 +2,41 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --bg-canvas: #08060D;
+  --bg-chrome: #0D0915;
+  --bg-card: #14101F;
+  --bg-card-hover: #1B1429;
+  --border-subtle: #2A2038;
+  --border-focus: #8B5CF6;
+  --text-primary: #F8FAFC;
+  --text-secondary: #B4B4C0;
+  --text-muted: #9494A6;
+  --accent-purple: #8B5CF6;
+  --accent-pink: #DB2777;
+  --semantic-income: #34D399;
+  --semantic-expense: #FB7185;
+  --semantic-warning: #FBBF24;
+  --semantic-info: #22D3EE;
+}
+
 @layer base {
   body {
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     @apply antialiased bg-[#08060D] text-[#F8FAFC] selection:bg-[#8B5CF6] selection:text-white;
   }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    @apply outline-none ring-2 ring-[#8B5CF6] ring-offset-2 ring-offset-[#08060D];
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Custom dark scrollbars */
@@ -22,7 +52,7 @@
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3D2F52;
+  background: #4C376B;
 }
 
 /* Animations */
@@ -59,16 +89,26 @@
   }
 }
 
-.animate-fade-in {
-  animation: fadeIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+.animate-fade-in,
+.animate-fadeIn {
+  animation: fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-dropdown {
   animation: dropdownSlide 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-.animate-modal {
+.animate-modal,
+.animate-modal-scale {
   animation: modalScale 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 /* Card hover utility */
@@ -77,7 +117,7 @@
 }
 .hover-card-lift:hover {
   transform: translateY(-2px);
-  box-shadow: 0 10px 20px -3px rgba(15, 23, 42, 0.06), 0 4px 6px -4px rgba(15, 23, 42, 0.03);
+  box-shadow: 0 10px 25px -4px rgba(139, 92, 246, 0.12), 0 6px 12px -3px rgba(0, 0, 0, 0.5);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -86,5 +126,29 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Clean print formatting for ReportsPage */
+@media print {
+  aside,
+  header,
+  footer,
+  .no-print {
+    display: none !important;
+  }
+  body,
+  main {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+  .print-card {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    border-color: #cbd5e1 !important;
+    box-shadow: none !important;
+    break-inside: avoid;
   }
 }

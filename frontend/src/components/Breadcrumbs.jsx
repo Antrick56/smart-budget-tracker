@@ -35,6 +35,11 @@ export default function Breadcrumbs() {
           { label: 'Analytics', path: '/reports' },
           { label: 'Reports', path: '/reports', current: true },
         ];
+      case '/settings':
+        return [
+          { label: 'Account', path: '/settings' },
+          { label: 'Settings', path: '/settings', current: true },
+        ];
       default:
         return [
           { label: 'Financial Suite', path: '/dashboard', current: true },

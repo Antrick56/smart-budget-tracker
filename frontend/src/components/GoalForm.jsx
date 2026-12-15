@@ -1,8 +1,8 @@
-
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
 import { usePreferences } from '../context/PreferencesContext';
+import { FormField, Input, Button } from './ui';
 
 export default function GoalForm({ onSaved, editData, onCancel }) {
   const { currencySymbol } = usePreferences();
@@ -22,6 +22,8 @@ export default function GoalForm({ onSaved, editData, onCancel }) {
         current_amount: editData.current_amount !== undefined && editData.current_amount !== null ? editData.current_amount : '',
         target_date: editData.target_date ? editData.target_date.split('T')[0] : '',
       });
+    } else {
+      setForm({ name: '', target_amount: '', current_amount: '', target_date: '' });
     }
   }, [editData]);
 
@@ -52,8 +54,8 @@ export default function GoalForm({ onSaved, editData, onCancel }) {
     try {
       const payload = {
         name: cleanName,
-        target_amount: targetVal,
-        current_amount: currentVal,
+        target_amount: Math.round(targetVal * 100) / 100,
+        current_amount: Math.round(currentVal * 100) / 100,
         target_date: form.target_date || null,
       };
 
@@ -74,94 +76,68 @@ export default function GoalForm({ onSaved, editData, onCancel }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div>
-        <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-          Goal Name
-        </label>
-        <input
+      <FormField label="Goal Name" htmlFor="goal-name" required>
+        <Input
+          id="goal-name"
           type="text"
           placeholder="e.g. Emergency Fund, New Laptop, Holiday Trip"
           value={form.name}
           onChange={(e) => setForm({ ...form, name: e.target.value })}
-          className="w-full bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder-[#71717A] focus:outline-none focus:border-[#8B5CF6] transition-all font-medium"
           required
         />
-      </div>
+      </FormField>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-            Target Amount ({currencySymbol})
-          </label>
-          <div className="relative">
-            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#71717A] font-semibold text-sm">
-              {currencySymbol}
-            </span>
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              placeholder="50000.00"
-              value={form.target_amount}
-              onChange={(e) => setForm({ ...form, target_amount: e.target.value })}
-              className="w-full pl-8 pr-3.5 py-2.5 bg-[#0D0915] border border-[#2A2038] rounded-xl text-sm text-[#F8FAFC] placeholder-[#71717A] focus:outline-none focus:border-[#8B5CF6] transition-all font-medium"
-              required
-            />
-          </div>
-        </div>
+        <FormField label={`Target Amount (${currencySymbol})`} htmlFor="goal-target" required>
+          <Input
+            id="goal-target"
+            type="number"
+            step="0.01"
+            min="0.01"
+            prefix={currencySymbol}
+            placeholder="50000.00"
+            value={form.target_amount}
+            onChange={(e) => setForm({ ...form, target_amount: e.target.value })}
+            required
+          />
+        </FormField>
 
-        <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-            Initial Saved ({currencySymbol})
-          </label>
-          <div className="relative">
-            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#71717A] font-semibold text-sm">
-              {currencySymbol}
-            </span>
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              placeholder="0.00"
-              value={form.current_amount}
-              onChange={(e) => setForm({ ...form, current_amount: e.target.value })}
-              className="w-full pl-8 pr-3.5 py-2.5 bg-[#0D0915] border border-[#2A2038] rounded-xl text-sm text-[#F8FAFC] placeholder-[#71717A] focus:outline-none focus:border-[#8B5CF6] transition-all font-medium"
-            />
-          </div>
-        </div>
+        <FormField
+          label={editData ? `Current Saved (${currencySymbol})` : `Initial Saved (${currencySymbol})`}
+          htmlFor="goal-current"
+        >
+          <Input
+            id="goal-current"
+            type="number"
+            step="0.01"
+            min="0"
+            prefix={currencySymbol}
+            placeholder="0.00"
+            value={form.current_amount}
+            onChange={(e) => setForm({ ...form, current_amount: e.target.value })}
+          />
+        </FormField>
       </div>
 
-      <div>
-        <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-          Target Completion Date (Optional)
-        </label>
-        <input
+      <FormField label="Target Completion Date (Optional)" htmlFor="goal-date">
+        <Input
+          id="goal-date"
           type="date"
           value={form.target_date}
           onChange={(e) => setForm({ ...form, target_date: e.target.value })}
-          className="w-full bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:outline-none focus:border-[#8B5CF6] transition-all font-medium"
         />
-      </div>
+      </FormField>
 
       <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#2A2038]">
         {onCancel && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="px-4 py-2 text-sm font-medium text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#1B1429] rounded-xl transition-all"
-          >
+          <Button variant="secondary" onClick={onCancel}>
             Cancel
-          </button>
+          </Button>
         )}
-        <button
-          type="submit"
-          disabled={loading}
-          className="px-5 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-[#8B5CF6] to-[#DB2777] hover:opacity-90 rounded-xl shadow-sm transition-all disabled:opacity-50 active:scale-[0.98]"
-        >
+        <Button type="submit" loading={loading}>
           {loading ? 'Saving...' : editData ? 'Update Goal' : 'Create Goal'}
-        </button>
+        </Button>
       </div>
     </form>
   );
 }
-

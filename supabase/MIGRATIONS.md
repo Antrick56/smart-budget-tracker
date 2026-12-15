@@ -14,8 +14,10 @@ All new environments and full database initializations must refer to `supabase/s
 
 | Migration File | Description | Target Objects | Status on Remote DB |
 |---|---|---|---|
-| `001_blockchain_records.sql` | Adds blockchain integrity ledger table | `blockchain_records` table, foreign keys, indexes | Applied |
-| `002_email_verification.sql` | Adds email verification column and token storage | `users.is_email_verified`, `email_verification_tokens` table | **Pending Manual Application** |
+| `001_blockchain_records.sql` | Adds blockchain integrity ledger table | `blockchain_records` table, foreign keys, indexes | Applied (Verified table exists) |
+| `002_email_verification.sql` | Adds email verification column and token storage | `users.is_email_verified`, `email_verification_tokens` table | Applied (Verified column & table exist) |
+| `003_password_reset.sql` | Adds single-use 30-minute password reset token storage with RLS | `password_reset_tokens` table, indexes, RLS, `service_role` grants | Applied (Verified table exists) |
+| `004_core_rls_and_integrity.sql` | Enables RLS across all 9 tables, revokes `anon`/`authenticated`, grants `service_role`, adds missing indexes | All 9 `public.*` tables & sequences | **Pending Manual Application** |
 
 ---
 

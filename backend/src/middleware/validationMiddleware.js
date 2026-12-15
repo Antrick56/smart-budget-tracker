@@ -39,20 +39,37 @@ function validate(schema) {
       }
       if (rules.type === 'number') {
         const num = Number(value);
-        if (typeof value === 'boolean' || isNaN(num)) {
+        const isBlankString = typeof value === 'string' && value.trim() === '';
+        if (typeof value === 'boolean' || Array.isArray(value) || isBlankString || !Number.isFinite(num)) {
           errors.push(`${field} must be a number.`);
           continue;
         }
       }
       if (rules.type === 'integer') {
         const num = Number(value);
-        if (typeof value === 'boolean' || isNaN(num) || !Number.isInteger(num)) {
+        const isBlankString = typeof value === 'string' && value.trim() === '';
+        if (
+          typeof value === 'boolean' ||
+          Array.isArray(value) ||
+          isBlankString ||
+          !Number.isFinite(num) ||
+          !Number.isInteger(num)
+        ) {
           errors.push(`${field} must be an integer.`);
           continue;
         }
       }
       if (rules.type === 'date') {
-        if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(value) || isNaN(new Date(value).getTime())) {
+        let validDate = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
+        if (validDate) {
+          const [y, m, d] = value.split('-').map(Number);
+          const dt = new Date(Date.UTC(y, m - 1, d));
+          validDate =
+            dt.getUTCFullYear() === y &&
+            dt.getUTCMonth() === m - 1 &&
+            dt.getUTCDate() === d;
+        }
+        if (!validDate) {
           errors.push(`${field} must be a valid date.`);
           continue;
         }

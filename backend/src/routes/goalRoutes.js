@@ -17,6 +17,7 @@ router.post(
     name:           { required: true,  type: 'string', min: 1, max: 200 },
     target_amount:  { required: true,  type: 'number', gt: 0 },
     current_amount: { required: false, type: 'number', gte: 0 },
+    target_date:    { required: false, type: 'date' },
   }),
   goalController.create
 );
@@ -28,6 +29,7 @@ router.put(
     name:           { required: false, type: 'string', min: 1, max: 200 },
     target_amount:  { required: false, type: 'number', gt: 0 },
     current_amount: { required: false, type: 'number', gte: 0 },
+    target_date:    { required: false, type: 'date' },
   }),
   goalController.update
 );

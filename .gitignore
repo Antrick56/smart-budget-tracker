@@ -8,3 +8,13 @@ build/
 coverage/
 *.log
 .DS_Store
+
+# Database backups (keep backups outside repository; block accidental commits)
+backups/
+*.dump
+*.dump.tmp
+*.dump.sha256
+*.bak
+*.backup
+*.enc
+*_backup_*.sql

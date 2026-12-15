@@ -15,9 +15,9 @@ async function signup(req, res, next) {
       },
     });
   } catch (err) {
-    // Surface verification-pending state with a friendly shape
+    // Surface verification-pending state with a friendly shape while preserving real HTTP status
     if (err.verification_pending) {
-      return res.status(409).json({
+      return res.status(err.statusCode || 409).json({
         success: false,
         message: err.message,
         verification_pending: true,
@@ -112,6 +112,31 @@ async function changePassword(req, res, next) {
   }
 }
 
+async function forgotPassword(req, res, next) {
+  try {
+    const result = await authService.requestPasswordReset(req.body);
+    res.status(200).json({ success: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+}
+
+async function resetPassword(req, res, next) {
+  try {
+    const result = await authService.resetPassword(req.body);
+    await logAudit(
+      result.userId,
+      'RESET_PASSWORD',
+      'user',
+      result.userId,
+      'User reset account password via reset token'
+    );
+    res.status(200).json({ success: true, message: result.message });
+  } catch (err) {
+    next(err);
+  }
+}
+
 async function exportAllUserData(req, res, next) {
   try {
     const exportData = await authService.exportAllUserData(req.user.id);
@@ -136,6 +161,8 @@ module.exports = {
   login,
   verifyEmail,
   resendVerification,
+  forgotPassword,
+  resetPassword,
   getProfile,
   updateProfile,
   changePassword,

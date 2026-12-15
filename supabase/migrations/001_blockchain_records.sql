@@ -1,16 +1,4 @@
-﻿-- =============================================================
--- Migration: Blockchain Integrity Records Table
--- Step 10B - Blockchain Integrity Layer
--- =============================================================
--- To apply:
---   1. Open Supabase Dashboard - SQL Editor - New Query
---   2. Paste and run this script
---
--- This adds ONLY the supplementary blockchain_records table.
--- No existing tables are modified.
--- =============================================================
-
-CREATE TABLE IF NOT EXISTS public.blockchain_records (
+﻿CREATE TABLE IF NOT EXISTS public.blockchain_records (
   id                  SERIAL PRIMARY KEY,
   transaction_id      INTEGER NOT NULL UNIQUE
                         REFERENCES public.transactions(id) ON DELETE CASCADE,

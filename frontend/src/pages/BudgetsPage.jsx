@@ -4,13 +4,13 @@ import BudgetForm from '../components/BudgetForm';
 import SkeletonLoader from '../components/SkeletonLoader';
 import EmptyState from '../components/EmptyState';
 import BackButton from '../components/BackButton';
+import { Modal, ConfirmDialog } from '../components/ui';
 import {
   HiOutlinePlus,
   HiOutlinePencil,
   HiOutlineTrash,
   HiOutlineExclamation,
   HiOutlineCheckCircle,
-  HiOutlineX,
   HiOutlineChartPie,
   HiOutlineBell,
   HiOutlineShieldCheck,
@@ -26,9 +26,11 @@ export default function BudgetsPage() {
   const [budgets, setBudgets] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  // Modal
+  // Modal & Confirm state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState(null);
+  const [deletingBudgetId, setDeletingBudgetId] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const fetchBudgets = useCallback(async () => {
     setLoading(true);
@@ -51,14 +53,18 @@ export default function BudgetsPage() {
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this budget limit?')) return;
+  const confirmDelete = async () => {
+    if (!deletingBudgetId) return;
+    setIsDeleting(true);
     try {
-      await api.delete(`/budgets/${id}`);
+      await api.delete(`/budgets/${deletingBudgetId}`);
       toast.success('Budget deleted');
+      setDeletingBudgetId(null);
       fetchBudgets();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to delete budget');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -359,18 +365,20 @@ export default function BudgetsPage() {
                       <button
                         type="button"
                         onClick={() => handleEdit(b)}
-                        className="p-1.5 text-[#71717A] hover:text-[#A855F7] hover:bg-[#2A1747]/50 rounded-xl transition-all"
+                        className="p-2 text-[#9494A6] hover:text-[#A855F7] hover:bg-[#2A1747]/50 rounded-xl transition-all"
                         title="Edit Budget"
+                        aria-label={`Edit ${b.category_name} budget`}
                       >
-                        <HiOutlinePencil size={16} />
+                        <HiOutlinePencil size={16} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDelete(b.id)}
-                        className="p-1.5 text-[#71717A] hover:text-[#FB7185] hover:bg-[#FB7185]/10 rounded-xl transition-all"
+                        onClick={() => setDeletingBudgetId(b.id)}
+                        className="p-2 text-[#9494A6] hover:text-[#FB7185] hover:bg-[#FB7185]/10 rounded-xl transition-all"
                         title="Delete Budget"
+                        aria-label={`Delete ${b.category_name} budget`}
                       >
-                        <HiOutlineTrash size={16} />
+                        <HiOutlineTrash size={16} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -419,42 +427,42 @@ export default function BudgetsPage() {
         </div>
       )}
 
-      {/* Modal for Add / Edit Budget */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[#08060D]/80 flex items-center justify-center p-4 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#14101F] rounded-3xl max-w-md w-full p-6 shadow-2xl relative border border-[#2A2038] animate-modal-scale">
-            <div className="flex justify-between items-center mb-5 pb-3.5 border-b border-[#2A2038]">
-              <div>
-                <h2 className="text-lg font-bold text-[#F8FAFC] tracking-tight">
-                  {editingBudget ? 'Update Budget Cap' : 'Set Category Budget'}
-                </h2>
-                <p className="text-xs text-[#A1A1AA] mt-0.5">
-                  Define spending threshold for the selected calendar month
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="text-[#71717A] hover:text-[#F8FAFC] p-1.5 rounded-xl hover:bg-[#1B1429] transition-all"
-              >
-                <HiOutlineX size={18} />
-              </button>
-            </div>
+      {/* Modal for Add / Edit Budget (shared accessible dialog + clears editingBudget cleanly) */}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingBudget(null);
+        }}
+        title={editingBudget ? 'Update Budget Cap' : 'Set Category Budget'}
+        subtitle="Define spending threshold for the selected calendar month"
+        icon={HiOutlineChartPie}
+      >
+        <BudgetForm
+          defaultMonth={month}
+          defaultYear={year}
+          editData={editingBudget}
+          onSaved={() => {
+            setIsModalOpen(false);
+            setEditingBudget(null);
+            fetchBudgets();
+          }}
+          onCancel={() => {
+            setIsModalOpen(false);
+            setEditingBudget(null);
+          }}
+        />
+      </Modal>
 
-            <BudgetForm
-              defaultMonth={month}
-              defaultYear={year}
-              editData={editingBudget}
-              onSaved={() => {
-                setIsModalOpen(false);
-                setEditingBudget(null);
-                fetchBudgets();
-              }}
-              onCancel={() => setIsModalOpen(false)}
-            />
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        isOpen={Boolean(deletingBudgetId)}
+        onClose={() => setDeletingBudgetId(null)}
+        onConfirm={confirmDelete}
+        title="Delete Budget Cap"
+        message="Are you sure you want to remove this category budget limit for the selected month?"
+        confirmLabel="Delete Budget"
+        loading={isDeleting}
+      />
     </div>
   );
 }

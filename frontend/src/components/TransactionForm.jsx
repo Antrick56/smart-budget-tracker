@@ -1,7 +1,17 @@
 import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import axios from 'axios';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
 import { usePreferences } from '../context/PreferencesContext';
+
+function getTodayLocalDate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
 
 export default function TransactionForm({ onSaved, editData, onCancel }) {
   const { currencySymbol } = usePreferences();
@@ -11,19 +21,30 @@ export default function TransactionForm({ onSaved, editData, onCancel }) {
     amount: '',
     type: 'expense',
     note: '',
-    date: new Date().toISOString().split('T')[0],
+    date: getTodayLocalDate(),
   });
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
+    const controller = new AbortController();
+
     api
-      .get('/categories')
+      .get('/categories', { signal: controller.signal })
       .then((r) => {
         setCategories(r.data?.data || []);
       })
       .catch((err) => {
-        toast.error(err.response?.data?.message || 'Failed to load categories.');
+        if (controller.signal.aborted || axios.isCancel?.(err) || err.name === 'CanceledError') {
+          return;
+        }
+        toast.error(err.response?.data?.message || 'Failed to load categories.', {
+          id: 'categories-fetch-error',
+        });
       });
+
+    return () => {
+      controller.abort();
+    };
   }, []);
 
   useEffect(() => {
@@ -79,7 +100,7 @@ export default function TransactionForm({ onSaved, editData, onCancel }) {
         await api.post('/transactions', payload);
         toast.success('Transaction created!');
       }
-      setForm({ category_id: '', amount: '', type: 'expense', note: '', date: new Date().toISOString().split('T')[0] });
+      setForm({ category_id: '', amount: '', type: 'expense', note: '', date: getTodayLocalDate() });
       onSaved?.();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to save transaction.');
@@ -93,12 +114,13 @@ export default function TransactionForm({ onSaved, editData, onCancel }) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         {/* Type */}
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">Type</label>
+          <label htmlFor="tx-type" className="block text-xs font-semibold uppercase tracking-wider text-[#B4B4C0] mb-1.5">Type</label>
           <select
+            id="tx-type"
             name="type"
             value={form.type}
             onChange={handleChange}
-            className="w-full bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:outline-none focus:border-[#8B5CF6] transition-all font-medium"
+            className="w-full min-h-[42px] bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-[#8B5CF6] transition-all font-medium"
           >
             <option value="expense">Expense</option>
             <option value="income">Income</option>
@@ -107,13 +129,14 @@ export default function TransactionForm({ onSaved, editData, onCancel }) {
 
         {/* Category */}
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">Category</label>
+          <label htmlFor="tx-category" className="block text-xs font-semibold uppercase tracking-wider text-[#B4B4C0] mb-1.5">Category</label>
           <select
+            id="tx-category"
             name="category_id"
             value={form.category_id}
             onChange={handleChange}
             required
-            className="w-full bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:outline-none focus:border-[#8B5CF6] transition-all font-medium"
+            className="w-full min-h-[42px] bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-[#8B5CF6] transition-all font-medium"
           >
             <option value="">
               {filteredCategories.length === 0 ? `No ${form.type} categories available` : 'Select category'}
@@ -125,9 +148,9 @@ export default function TransactionForm({ onSaved, editData, onCancel }) {
           {filteredCategories.length === 0 && (
             <p className="text-xs text-[#FBBF24] mt-1">
               No {form.type} categories found. Please create one on the{' '}
-              <a href="/categories" className="underline font-medium text-[#A855F7] hover:text-[#EC4899]">
+              <Link to="/categories" className="underline font-medium text-[#A855F7] hover:text-[#EC4899]">
                 Categories page
-              </a>{' '}
+              </Link>{' '}
               first.
             </p>
           )}
@@ -135,12 +158,13 @@ export default function TransactionForm({ onSaved, editData, onCancel }) {
 
         {/* Amount */}
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">Amount ({currencySymbol})</label>
+          <label htmlFor="tx-amount" className="block text-xs font-semibold uppercase tracking-wider text-[#B4B4C0] mb-1.5">Amount ({currencySymbol})</label>
           <div className="relative">
-            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#71717A] font-semibold text-sm">
+            <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#9494A6] font-semibold text-sm">
               {currencySymbol}
             </span>
             <input
+              id="tx-amount"
               type="number"
               name="amount"
               value={form.amount}
@@ -149,35 +173,37 @@ export default function TransactionForm({ onSaved, editData, onCancel }) {
               min="0.01"
               step="0.01"
               placeholder="0.00"
-              className="w-full pl-8 pr-3.5 py-2.5 bg-[#0D0915] border border-[#2A2038] rounded-xl text-sm text-[#F8FAFC] placeholder-[#71717A] focus:outline-none focus:border-[#8B5CF6] transition-all font-medium"
+              className="w-full min-h-[42px] pl-8 pr-3.5 py-2.5 bg-[#0D0915] border border-[#2A2038] rounded-xl text-sm text-[#F8FAFC] placeholder-[#9494A6] focus:border-[#8B5CF6] transition-all font-medium tabular-nums"
             />
           </div>
         </div>
 
         {/* Date */}
         <div>
-          <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">Date</label>
+          <label htmlFor="tx-date" className="block text-xs font-semibold uppercase tracking-wider text-[#B4B4C0] mb-1.5">Date</label>
           <input
+            id="tx-date"
             type="date"
             name="date"
             value={form.date}
             onChange={handleChange}
             required
-            className="w-full bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:outline-none focus:border-[#8B5CF6] transition-all font-medium"
+            className="w-full min-h-[42px] bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:border-[#8B5CF6] transition-all font-medium tabular-nums"
           />
         </div>
       </div>
 
       {/* Note */}
       <div>
-        <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">Note (Optional)</label>
+        <label htmlFor="tx-note" className="block text-xs font-semibold uppercase tracking-wider text-[#B4B4C0] mb-1.5">Note (Optional)</label>
         <input
+          id="tx-note"
           type="text"
           name="note"
           value={form.note}
           onChange={handleChange}
           placeholder="e.g. Weekly supermarket groceries, monthly stipend"
-          className="w-full bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder-[#71717A] focus:outline-none focus:border-[#8B5CF6] transition-all font-medium"
+          className="w-full min-h-[42px] bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder-[#9494A6] focus:border-[#8B5CF6] transition-all font-medium"
         />
       </div>
 

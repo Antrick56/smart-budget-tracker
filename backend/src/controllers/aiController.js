@@ -26,7 +26,15 @@ async function getInsights(req, res, next) {
       transactionService.list(userId, { limit: 50 }),
     ]);
 
-    const goals = goalsRes.data || [];
+    if (goalsRes.error) throw goalsRes.error;
+    const goals = (goalsRes.data || []).map((g) => {
+      const target = parseFloat(g.target_amount || 0);
+      const current = parseFloat(g.current_amount || 0);
+      return {
+        ...g,
+        progress: target > 0 ? Math.min(100, Math.round((current / target) * 100)) : 0,
+      };
+    });
     const transactions = recentTxRes.data || [];
 
     const healthScore = aiService.computeHealthScore(summary, budgets, goals, transactions);

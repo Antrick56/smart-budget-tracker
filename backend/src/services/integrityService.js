@@ -83,11 +83,14 @@ async function getNodeStatus() {
     };
   }
 
+  let provider = null;
+  let timeoutId = null;
+
   try {
-    const provider = new ethers.JsonRpcProvider(rpcUrl);
-    const timeoutPromise = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('RPC timeout')), 2500)
-    );
+    provider = new ethers.JsonRpcProvider(rpcUrl);
+    const timeoutPromise = new Promise((_, reject) => {
+      timeoutId = setTimeout(() => reject(new Error('RPC timeout')), 2500);
+    });
     const network = await Promise.race([provider.getNetwork(), timeoutPromise]);
 
     const code = await Promise.race([provider.getCode(contractAddress), timeoutPromise]);
@@ -110,6 +113,11 @@ async function getNodeStatus() {
       chainId: null,
       contractDeployed: false,
     };
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+    if (provider && typeof provider.destroy === 'function') {
+      try { provider.destroy(); } catch {}
+    }
   }
 }
 
@@ -185,13 +193,17 @@ async function upsertPending(transactionId, recordHash) {
  * Mark the blockchain_records row as CONFIRMED with the chain receipt data.
  */
 async function markConfirmed(transactionId, blockchainTxHash, blockNumber) {
+  const updates = { status: 'CONFIRMED' };
+  if (blockchainTxHash !== null && blockchainTxHash !== undefined) {
+    updates.blockchain_tx_hash = blockchainTxHash;
+  }
+  if (blockNumber !== null && blockNumber !== undefined) {
+    updates.block_number = blockNumber;
+  }
+
   const { error } = await supabase
     .from('blockchain_records')
-    .update({
-      status:             'CONFIRMED',
-      blockchain_tx_hash: blockchainTxHash,
-      block_number:       blockNumber,
-    })
+    .update(updates)
     .eq('transaction_id', transactionId);
 
   if (error) {
@@ -203,13 +215,17 @@ async function markConfirmed(transactionId, blockchainTxHash, blockNumber) {
  * Mark the blockchain_records row as FAILED.
  */
 async function markFailed(transactionId) {
-  const { error } = await supabase
-    .from('blockchain_records')
-    .update({ status: 'FAILED' })
-    .eq('transaction_id', transactionId);
+  try {
+    const { error } = await supabase
+      .from('blockchain_records')
+      .update({ status: 'FAILED' })
+      .eq('transaction_id', transactionId);
 
-  if (error) {
-    console.error('[IntegrityService] Failed to mark FAILED:', error.message);
+    if (error) {
+      console.error('[IntegrityService] Failed to mark FAILED:', error.message);
+    }
+  } catch (err) {
+    console.error('[IntegrityService] Exception while marking FAILED:', err.message);
   }
 }
 
@@ -232,16 +248,15 @@ async function markFailed(transactionId) {
  */
 async function anchorTransactionAsync(tx) {
   const transactionId = Number(tx.id);
+  const contract = getContract();
+  if (!contract) {
+    // Blockchain integration is unconfigured or restricted; leave transaction NOT_ANCHORED
+    return;
+  }
 
   try {
     const recordHash = computeTransactionHash(tx);
     await upsertPending(transactionId, recordHash);
-
-    const contract = getContract();
-    if (!contract) {
-      await markFailed(transactionId);
-      return;
-    }
 
     // Convert hex hash string to bytes32 for the contract
     const hashBytes32 = '0x' + recordHash;
@@ -249,11 +264,13 @@ async function anchorTransactionAsync(tx) {
     // Check if already anchored (prevent duplicate transaction on-chain)
     const alreadyAnchored = await contract.recordExists(BigInt(transactionId));
     if (alreadyAnchored) {
-      console.warn(`[IntegrityService] Transaction ${transactionId} already anchored. Skipping.`);
-      // Recover state from chain if DB was PENDING
-      const [onChainHash, timestamp] = await contract.getRecord(BigInt(transactionId));
-      // We do not have a txHash from a previous submission; just mark confirmed
-      await markConfirmed(transactionId, null, null);
+      const [onChainHash] = await contract.getRecord(BigInt(transactionId));
+      if (onChainHash && onChainHash.toLowerCase() === hashBytes32.toLowerCase()) {
+        await markConfirmed(transactionId);
+      } else {
+        console.warn(`[IntegrityService] On-chain hash mismatch for transaction ${transactionId}.`);
+        await markFailed(transactionId);
+      }
       return;
     }
 

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import api from '../api/axios';
 import toast from 'react-hot-toast';
+import { FormField, Input, Select, Button } from './ui';
 
 export default function CategoryForm({ onSaved, editData, onCancel }) {
   const [form, setForm] = useState({ name: '', type: 'expense' });
@@ -9,18 +10,27 @@ export default function CategoryForm({ onSaved, editData, onCancel }) {
   useEffect(() => {
     if (editData) {
       setForm({ name: editData.name || '', type: editData.type || 'expense' });
+    } else {
+      setForm({ name: '', type: 'expense' });
     }
   }, [editData]);
 
   async function handleSubmit(e) {
     e.preventDefault();
+    const cleanName = form.name.trim();
+    if (!cleanName) {
+      toast.error('Please enter a category name.');
+      return;
+    }
+
     setSubmitting(true);
     try {
+      const payload = { name: cleanName, type: form.type };
       if (editData) {
-        await api.put(`/categories/${editData.id}`, form);
+        await api.put(`/categories/${editData.id}`, payload);
         toast.success('Category updated!');
       } else {
-        await api.post('/categories', form);
+        await api.post('/categories', payload);
         toast.success('Category created!');
       }
       setForm({ name: '', type: 'expense' });
@@ -34,51 +44,37 @@ export default function CategoryForm({ onSaved, editData, onCancel }) {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
-      <div>
-        <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-          Category Name
-        </label>
-        <input
+      <FormField label="Category Name" htmlFor="category-name" required>
+        <Input
+          id="category-name"
           type="text"
           value={form.name}
           onChange={(e) => setForm({ ...form, name: e.target.value })}
           required
           placeholder="e.g. Groceries, Freelance, Utilities"
-          className="w-full bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] placeholder-[#71717A] focus:outline-none focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] transition-all"
         />
-      </div>
+      </FormField>
 
-      <div>
-        <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-          Category Type
-        </label>
-        <select
+      <FormField label="Category Type" htmlFor="category-type" required>
+        <Select
+          id="category-type"
           value={form.type}
           onChange={(e) => setForm({ ...form, type: e.target.value })}
-          className="w-full bg-[#0D0915] border border-[#2A2038] rounded-xl px-3.5 py-2.5 text-sm text-[#F8FAFC] focus:outline-none focus:border-[#8B5CF6] focus:ring-1 focus:ring-[#8B5CF6] transition-all"
         >
           <option value="expense">Expense</option>
           <option value="income">Income</option>
-        </select>
-      </div>
+        </Select>
+      </FormField>
 
       <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#2A2038]">
         {onCancel && (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="px-4 py-2 text-sm font-medium text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#1B1429] rounded-xl transition-all"
-          >
+          <Button variant="secondary" onClick={onCancel}>
             Cancel
-          </button>
+          </Button>
         )}
-        <button
-          type="submit"
-          disabled={submitting}
-          className="px-5 py-2 bg-gradient-to-r from-[#8B5CF6] to-[#DB2777] hover:opacity-90 text-white rounded-xl text-sm font-semibold shadow-sm transition-all disabled:opacity-50 active:scale-[0.98]"
-        >
+        <Button type="submit" loading={submitting}>
           {submitting ? 'Saving...' : editData ? 'Update Category' : 'Create Category'}
-        </button>
+        </Button>
       </div>
     </form>
   );

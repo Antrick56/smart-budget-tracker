@@ -4,6 +4,7 @@ import GoalForm from '../components/GoalForm';
 import SkeletonLoader from '../components/SkeletonLoader';
 import EmptyState from '../components/EmptyState';
 import BackButton from '../components/BackButton';
+import { Modal, ConfirmDialog, KpiCard, FormField, Input, Button } from '../components/ui';
 import {
   HiOutlinePlus,
   HiOutlinePencil,
@@ -11,7 +12,6 @@ import {
   HiOutlineFlag,
   HiOutlineCheckCircle,
   HiOutlineCalendar,
-  HiOutlineX,
   HiOutlineCurrencyDollar,
   HiOutlineCheck,
 } from 'react-icons/hi';
@@ -19,13 +19,15 @@ import toast from 'react-hot-toast';
 import { usePreferences } from '../context/PreferencesContext';
 
 export default function GoalsPage() {
-  const { formatCurrency, formatDate } = usePreferences();
+  const { formatCurrency, formatDate, currencySymbol } = usePreferences();
   const [goals, setGoals] = useState([]);
   const [loading, setLoading] = useState(false);
 
-  // Modals
+  // Modals & Delete Confirm
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState(null);
+  const [deletingGoalId, setDeletingGoalId] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Quick Deposit modal
   const [depositGoal, setDepositGoal] = useState(null);
@@ -53,14 +55,18 @@ export default function GoalsPage() {
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this savings goal?')) return;
+  const confirmDelete = async () => {
+    if (!deletingGoalId) return;
+    setIsDeleting(true);
     try {
-      await api.delete(`/goals/${id}`);
+      await api.delete(`/goals/${deletingGoalId}`);
       toast.success('Goal deleted');
+      setDeletingGoalId(null);
       fetchGoals();
     } catch (err) {
       toast.error(err.response?.data?.message || 'Failed to delete goal');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -74,7 +80,8 @@ export default function GoalsPage() {
 
     setDepositLoading(true);
     try {
-      const newCurrent = parseFloat(depositGoal.current_amount || 0) + addVal;
+      const currentVal = parseFloat(depositGoal.current_amount || 0);
+      const newCurrent = Math.round((currentVal + addVal + Number.EPSILON) * 100) / 100;
       await api.put(`/goals/${depositGoal.id}`, {
         current_amount: newCurrent,
       });
@@ -112,7 +119,8 @@ export default function GoalsPage() {
     }
 
     const now = new Date();
-    const targetDate = new Date(g.target_date);
+    const dateStr = String(g.target_date).split('T')[0];
+    const targetDate = new Date(`${dateStr}T23:59:59`);
     const diffDays = (targetDate - now) / (1000 * 60 * 60 * 24);
 
     if (diffDays < 0) {
@@ -181,35 +189,29 @@ export default function GoalsPage() {
 
       {/* KPI Stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-        <div className="bg-[#14101F] p-5 rounded-2xl border border-[#2A2038] shadow-card">
-          <p className="text-xs text-[#71717A] font-semibold uppercase tracking-wider">
-            Total Saved Towards Goals
-          </p>
-          <p className="text-2xl font-extrabold text-[#34D399] mt-1.5 tracking-tight">
-            {formatCurrency(totalSaved)}
-          </p>
-          <p className="text-xs text-[#A1A1AA] mt-1">Across all active savings targets</p>
-        </div>
-
-        <div className="bg-[#14101F] p-5 rounded-2xl border border-[#2A2038] shadow-card">
-          <p className="text-xs text-[#71717A] font-semibold uppercase tracking-wider">
-            Total Target Portfolio
-          </p>
-          <p className="text-2xl font-extrabold text-[#F8FAFC] mt-1.5 tracking-tight">
-            {formatCurrency(totalTarget)}
-          </p>
-          <p className="text-xs text-[#A1A1AA] mt-1">Combined milestone target</p>
-        </div>
-
-        <div className="bg-[#14101F] p-5 rounded-2xl border border-[#2A2038] shadow-card">
-          <p className="text-xs text-[#71717A] font-semibold uppercase tracking-wider">
-            Milestones Completed
-          </p>
-          <p className="text-2xl font-extrabold text-[#A855F7] mt-1.5 tracking-tight">
-            {completedGoals} / {goals.length}
-          </p>
-          <p className="text-xs text-[#A1A1AA] mt-1">Financial milestones reached</p>
-        </div>
+        <KpiCard
+          title="Total Saved Towards Goals"
+          value={formatCurrency(totalSaved)}
+          subtitle="Across all active savings targets"
+          icon={HiOutlineCurrencyDollar}
+          accent="emerald"
+          valueTone="emerald"
+        />
+        <KpiCard
+          title="Total Target Portfolio"
+          value={formatCurrency(totalTarget)}
+          subtitle="Combined milestone target"
+          icon={HiOutlineFlag}
+          accent="purple"
+        />
+        <KpiCard
+          title="Milestones Completed"
+          value={`${completedGoals} / ${goals.length}`}
+          subtitle="Financial milestones reached"
+          icon={HiOutlineCheckCircle}
+          accent="purple"
+          valueTone="purple"
+        />
       </div>
 
       {/* Goals Grid */}
@@ -239,7 +241,7 @@ export default function GoalsPage() {
                 : 0;
             const isCompleted = progress >= 100;
             const remaining = Math.max(0, target - current);
-            const formattedTargetDate = formatDate(g.target_date);
+            const formattedTargetDate = g.target_date ? formatDate(g.target_date) : '';
             const pacing = getPacingStatus(g);
             const milestones = calculateMilestones(target, current);
 
@@ -269,18 +271,20 @@ export default function GoalsPage() {
                       <button
                         type="button"
                         onClick={() => handleEdit(g)}
-                        className="p-1.5 text-[#71717A] hover:text-[#A855F7] hover:bg-[#2A1747]/50 rounded-xl transition-all"
+                        className="p-2 text-[#9494A6] hover:text-[#A855F7] hover:bg-[#2A1747]/50 rounded-xl transition-all"
                         title="Edit Goal"
+                        aria-label={`Edit ${g.name}`}
                       >
-                        <HiOutlinePencil size={16} />
+                        <HiOutlinePencil size={16} aria-hidden="true" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDelete(g.id)}
-                        className="p-1.5 text-[#71717A] hover:text-[#FB7185] hover:bg-[#FB7185]/10 rounded-xl transition-all"
+                        onClick={() => setDeletingGoalId(g.id)}
+                        className="p-2 text-[#9494A6] hover:text-[#FB7185] hover:bg-[#FB7185]/10 rounded-xl transition-all"
                         title="Delete Goal"
+                        aria-label={`Delete ${g.name}`}
                       >
-                        <HiOutlineTrash size={16} />
+                        <HiOutlineTrash size={16} aria-hidden="true" />
                       </button>
                     </div>
                   </div>
@@ -369,103 +373,75 @@ export default function GoalsPage() {
       )}
 
       {/* Modal for Add / Edit Goal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-[#08060D]/80 flex items-center justify-center p-4 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#14101F] rounded-3xl max-w-md w-full p-6 shadow-2xl relative border border-[#2A2038] animate-modal-scale">
-            <div className="flex justify-between items-center mb-5 pb-3.5 border-b border-[#2A2038]">
-              <div>
-                <h2 className="text-lg font-bold text-[#F8FAFC] tracking-tight">
-                  {editingGoal ? 'Edit Savings Goal' : 'Create Savings Goal'}
-                </h2>
-                <p className="text-xs text-[#A1A1AA] mt-0.5">
-                  Set target milestones and monitor financial progress
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="text-[#71717A] hover:text-[#F8FAFC] p-1.5 rounded-xl hover:bg-[#1B1429] transition-all"
-              >
-                <HiOutlineX size={18} />
-              </button>
-            </div>
-
-            <GoalForm
-              editData={editingGoal}
-              onSaved={() => {
-                setIsModalOpen(false);
-                setEditingGoal(null);
-                fetchGoals();
-              }}
-              onCancel={() => setIsModalOpen(false)}
-            />
-          </div>
-        </div>
-      )}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingGoal(null);
+        }}
+        title={editingGoal ? 'Edit Savings Goal' : 'Create Savings Goal'}
+        subtitle="Set target milestones and monitor financial progress"
+        icon={HiOutlineFlag}
+      >
+        <GoalForm
+          editData={editingGoal}
+          onSaved={() => {
+            setIsModalOpen(false);
+            setEditingGoal(null);
+            fetchGoals();
+          }}
+          onCancel={() => {
+            setIsModalOpen(false);
+            setEditingGoal(null);
+          }}
+        />
+      </Modal>
 
       {/* Modal for Quick Deposit / Contribute */}
-      {depositGoal && (
-        <div className="fixed inset-0 z-50 bg-[#08060D]/80 flex items-center justify-center p-4 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#14101F] rounded-3xl max-w-sm w-full p-6 shadow-2xl relative border border-[#2A2038] animate-modal-scale">
-            <div className="flex justify-between items-center mb-4 pb-3 border-b border-[#2A2038]">
-              <div>
-                <h3 className="text-base font-bold text-[#F8FAFC] tracking-tight">
-                  Add to &ldquo;{depositGoal.name}&rdquo;
-                </h3>
-                <p className="text-xs text-[#A1A1AA] mt-0.5">Quickly contribute savings towards your milestone</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setDepositGoal(null)}
-                className="text-[#71717A] hover:text-[#F8FAFC] p-1.5 rounded-xl hover:bg-[#1B1429] transition-all"
-              >
-                <HiOutlineX size={18} />
-              </button>
-            </div>
+      <Modal
+        isOpen={Boolean(depositGoal)}
+        onClose={() => setDepositGoal(null)}
+        title={`Add to "${depositGoal?.name || ''}"`}
+        subtitle="Contribute savings towards your milestone"
+        icon={HiOutlineCurrencyDollar}
+        size="sm"
+      >
+        <form onSubmit={handleDeposit} className="space-y-4">
+          <FormField label={`Amount to add (${currencySymbol})`} htmlFor="goal-deposit-amount" required>
+            <Input
+              id="goal-deposit-amount"
+              type="number"
+              step="0.01"
+              min="0.01"
+              prefix={currencySymbol}
+              placeholder="1000.00"
+              value={depositAmount}
+              onChange={(e) => setDepositAmount(e.target.value)}
+              required
+              autoFocus
+            />
+          </FormField>
 
-            <form onSubmit={handleDeposit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-[#A1A1AA] mb-1.5">
-                  Amount to add (₹)
-                </label>
-                <div className="relative">
-                  <span className="absolute inset-y-0 left-0 pl-3.5 flex items-center text-[#71717A] font-semibold text-sm">
-                    ₹
-                  </span>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    placeholder="1000.00"
-                    value={depositAmount}
-                    onChange={(e) => setDepositAmount(e.target.value)}
-                    className="w-full pl-8 pr-3.5 py-2.5 bg-[#0D0915] border border-[#2A2038] rounded-xl text-sm text-[#F8FAFC] placeholder-[#71717A] focus:outline-none focus:border-[#8B5CF6] transition-all font-medium"
-                    required
-                    autoFocus
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#2A2038]">
-                <button
-                  type="button"
-                  onClick={() => setDepositGoal(null)}
-                  className="px-4 py-2 text-sm font-medium text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#1B1429] rounded-xl transition-all"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={depositLoading}
-                  className="px-5 py-2 text-sm font-semibold text-white bg-gradient-to-r from-[#8B5CF6] to-[#DB2777] hover:opacity-90 rounded-xl shadow-sm transition-all disabled:opacity-50 active:scale-[0.98]"
-                >
-                  {depositLoading ? 'Saving...' : 'Add Contribution'}
-                </button>
-              </div>
-            </form>
+          <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#2A2038]">
+            <Button variant="secondary" onClick={() => setDepositGoal(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={depositLoading}>
+              {depositLoading ? 'Saving...' : 'Add Contribution'}
+            </Button>
           </div>
-        </div>
-      )}
+        </form>
+      </Modal>
+
+      <ConfirmDialog
+        isOpen={Boolean(deletingGoalId)}
+        onClose={() => setDeletingGoalId(null)}
+        onConfirm={confirmDelete}
+        title="Delete Savings Goal"
+        message="Are you sure you want to delete this savings goal and its milestone progress?"
+        confirmLabel="Delete Goal"
+        loading={isDeleting}
+      />
     </div>
   );
 }

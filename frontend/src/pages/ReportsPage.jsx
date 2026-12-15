@@ -3,6 +3,7 @@ import api from '../api/axios';
 import SkeletonLoader from '../components/SkeletonLoader';
 import EmptyState from '../components/EmptyState';
 import BackButton from '../components/BackButton';
+import { KpiCard, Button } from '../components/ui';
 import {
   BarChart,
   Bar,
@@ -98,6 +99,10 @@ export default function ReportsPage() {
 
   const handleApplyDateFilter = async () => {
     if (!startDate && !endDate) return;
+    if (startDate && endDate && startDate > endDate) {
+      toast.error('Start date cannot be after end date.');
+      return;
+    }
     setAdvancedLoading(true);
     try {
       const params = {};
@@ -109,7 +114,7 @@ export default function ReportsPage() {
         toast.success('Period analytics updated');
       }
     } catch (err) {
-      toast.error('Failed to filter period analytics');
+      toast.error(err.response?.data?.message || 'Failed to filter period analytics');
     } finally {
       setAdvancedLoading(false);
     }
@@ -125,16 +130,43 @@ export default function ReportsPage() {
   const income = Number(activeSummary?.income ?? activeSummary?.totalIncome ?? 0);
   const expense = Number(activeSummary?.expense ?? activeSummary?.totalExpense ?? 0);
   const balance = Number(activeSummary?.balance ?? activeSummary?.netSavings ?? (income - expense));
+  const cumulativeLiquidity = Number(summary?.balance ?? (Number(summary?.income || 0) - Number(summary?.expense || 0)));
   const savingsRate = income > 0
     ? (((income - expense) / income) * 100).toFixed(1)
     : (activeSummary?.savingsRate ?? 0);
 
-  // Net Worth (Known Liquidity + Allocated Goal Capital)
+  // Net Worth uses cumulative ledger cash surplus + goal reserves even when a period filter is active
   const totalSavedInGoals = goals.reduce((acc, g) => acc + parseFloat(g.current_amount || 0), 0);
-  const knownNetWorth = balance + totalSavedInGoals;
+  const knownNetWorth = cumulativeLiquidity + totalSavedInGoals;
 
-  const expenseCategories = categoryData.filter((c) => (c.type ? c.type === 'expense' : true));
-  const incomeCategories = categoryData.filter((c) => c.type === 'income');
+  const activeCategories = advancedData ? (advancedData.categories || []) : categoryData;
+  const activeMonthlyTrends = advancedData
+    ? (() => {
+        const monthMap = {};
+        const monthNames = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        (advancedData.transactions || []).forEach((t) => {
+          if (!t.date) return;
+          const [yStr, mStr] = t.date.split('-');
+          const yr = parseInt(yStr, 10);
+          const mo = parseInt(mStr, 10);
+          const key = `${yr}-${String(mo).padStart(2, '0')}`;
+          if (!monthMap[key]) monthMap[key] = { year: yr, month: mo, income: 0, expense: 0 };
+          const amt = parseFloat(t.amount || 0);
+          if (t.type === 'income') monthMap[key].income += amt;
+          else if (t.type === 'expense') monthMap[key].expense += amt;
+        });
+        return Object.keys(monthMap)
+          .sort()
+          .map((k) => ({
+            ...monthMap[k],
+            month_name: monthNames[monthMap[k].month],
+            label: `${monthNames[monthMap[k].month]} ${monthMap[k].year}`,
+          }));
+      })()
+    : monthlyTrends;
+
+  const expenseCategories = activeCategories.filter((c) => (c.type ? c.type === 'expense' : true));
+  const incomeCategories = activeCategories.filter((c) => c.type === 'income');
 
   const totalExpense = expenseCategories.reduce((acc, c) => acc + parseFloat(c.total || 0), 0);
   const totalIncome = incomeCategories.reduce((acc, c) => acc + parseFloat(c.total || 0), 0);
@@ -144,7 +176,11 @@ export default function ReportsPage() {
 
   const handleExportCsv = async () => {
     try {
+      const params = {};
+      if (advancedData && startDate) params.start_date = startDate;
+      if (advancedData && endDate) params.end_date = endDate;
       const response = await api.get('/transactions/export/csv', {
+        params,
         responseType: 'blob',
       });
       const url = window.URL.createObjectURL(new Blob([response.data]));
@@ -154,6 +190,7 @@ export default function ReportsPage() {
       document.body.appendChild(link);
       link.click();
       link.remove();
+      window.URL.revokeObjectURL(url);
       toast.success('Report CSV exported');
     } catch (err) {
       toast.error('Failed to export CSV report');
@@ -175,9 +212,9 @@ export default function ReportsPage() {
   }
 
   return (
-    <div className="space-y-6 print:text-black">
+    <div className="space-y-6">
       {/* Back Navigation */}
-      <div className="flex items-center print:hidden">
+      <div className="flex items-center no-print">
         <BackButton fallback="/dashboard" />
       </div>
 
@@ -188,77 +225,74 @@ export default function ReportsPage() {
             <h1 className="text-2xl font-bold text-[#F8FAFC] tracking-tight">
               Financial Reports & Analytics
             </h1>
-            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#2A1747] text-[#A855F7] border border-[#8B5CF6]/30">
+            <span className="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-[#2A1747] text-[#C084FC] border border-[#8B5CF6]/30">
               Audit Grade
             </span>
           </div>
-          <p className="text-sm text-[#A1A1AA] mt-0.5">
+          <p className="text-sm text-[#B4B4C0] mt-0.5">
             Comprehensive cash flow trends, category distributions, recurring subscriptions, and ledger analytics
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="inline-flex items-center gap-2 px-3.5 py-2.5 bg-[#14101F] border border-[#2A2038] hover:bg-[#1B1429] text-[#F8FAFC] rounded-xl text-xs sm:text-sm font-semibold transition active:scale-95"
-            title="Print or Save PDF"
-          >
-            <HiOutlinePrinter size={17} className="text-[#A855F7]" />
+        <div className="flex items-center gap-2.5 no-print">
+          <Button variant="secondary" onClick={handlePrint} title="Print or Save PDF">
+            <HiOutlinePrinter size={17} className="text-[#A855F7]" aria-hidden="true" />
             <span className="hidden sm:inline">Print / PDF</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-[#8B5CF6] to-[#DB2777] hover:from-[#7C3AED] hover:to-[#BE185D] text-white rounded-xl text-xs sm:text-sm font-semibold shadow-glow-purple transition-all active:scale-[0.98]"
-          >
-            <HiOutlineDownload size={18} />
+          </Button>
+          <Button onClick={handleExportCsv}>
+            <HiOutlineDownload size={18} aria-hidden="true" />
             Export Ledger (CSV)
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* Advanced Custom Date Range Filter */}
-      <div className="bg-[#14101F] p-4 rounded-2xl border border-[#2A2038] shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-2 text-[#A855F7] font-bold">
-          <HiOutlineFilter size={16} />
+      <div className="no-print bg-[#14101F] p-4 rounded-2xl border border-[#2A2038] shadow-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+        <div className="flex items-center gap-2 text-[#C084FC] font-bold">
+          <HiOutlineFilter size={16} aria-hidden="true" />
           <span>Period Filtering</span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-1.5">
-            <span className="text-[#71717A]">From:</span>
+            <label htmlFor="report-start-date" className="text-[#B4B4C0] font-medium">
+              From:
+            </label>
             <input
+              id="report-start-date"
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#8B5CF6]"
+              className="min-h-[36px] bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl px-2.5 py-1.5 text-xs focus:border-[#8B5CF6]"
             />
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-[#71717A]">To:</span>
+            <label htmlFor="report-end-date" className="text-[#B4B4C0] font-medium">
+              To:
+            </label>
             <input
+              id="report-end-date"
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#8B5CF6]"
+              className="min-h-[36px] bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl px-2.5 py-1.5 text-xs focus:border-[#8B5CF6]"
             />
           </div>
-          <button
-            type="button"
-            disabled={(!startDate && !endDate) || advancedLoading}
+          <Button
+            size="sm"
+            loading={advancedLoading}
+            disabled={!startDate && !endDate}
             onClick={handleApplyDateFilter}
-            className="px-3 py-1.5 bg-[#8B5CF6] hover:bg-[#7C3AED] text-white rounded-xl font-semibold shadow-sm disabled:opacity-40 transition"
           >
             {advancedLoading ? 'Filtering...' : 'Apply'}
-          </button>
+          </Button>
           {advancedData && (
             <button
               type="button"
               onClick={handleClearDateFilter}
-              className="px-2.5 py-1.5 text-[#FB7185] hover:underline flex items-center gap-1"
+              className="px-2.5 py-1.5 text-[#FB7185] hover:underline flex items-center gap-1 font-semibold"
             >
-              <HiOutlineX size={14} /> Reset
+              <HiOutlineX size={14} aria-hidden="true" /> Reset
             </button>
           )}
         </div>
@@ -266,117 +300,87 @@ export default function ReportsPage() {
 
       {/* High Level KPI Metrics */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-[#14101F] p-5 rounded-2xl border border-[#2A2038] shadow-card hover:border-[#8B5CF6]/40 transition-all duration-200">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[#71717A] font-semibold uppercase tracking-wider">
-              {advancedData ? 'Period Income' : 'Cumulative Income'}
-            </span>
-            <div className="p-2.5 bg-[#34D399]/15 text-[#34D399] rounded-xl border border-[#34D399]/30">
-              <HiOutlineCash size={20} />
-            </div>
-          </div>
-          <p className="text-2xl font-extrabold text-[#34D399] mt-2 tracking-tight">
-            {formatCurrency(income)}
-          </p>
-          <span className="text-[11px] font-medium text-[#71717A] mt-1 block">Registered receipts</span>
-        </div>
-
-        <div className="bg-[#14101F] p-5 rounded-2xl border border-[#2A2038] shadow-card hover:border-[#8B5CF6]/40 transition-all duration-200">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[#71717A] font-semibold uppercase tracking-wider">
-              {advancedData ? 'Period Expenses' : 'Cumulative Expenses'}
-            </span>
-            <div className="p-2.5 bg-[#FB7185]/15 text-[#FB7185] rounded-xl border border-[#FB7185]/30">
-              <HiOutlineCreditCard size={20} />
-            </div>
-          </div>
-          <p className="text-2xl font-extrabold text-[#FB7185] mt-2 tracking-tight">
-            {formatCurrency(expense)}
-          </p>
-          <span className="text-[11px] font-medium text-[#71717A] mt-1 block">Recorded debits</span>
-        </div>
-
-        <div className="bg-[#14101F] p-5 rounded-2xl border border-[#2A2038] shadow-card hover:border-[#8B5CF6]/40 transition-all duration-200">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[#71717A] font-semibold uppercase tracking-wider">
-              Net Surplus / Deficit
-            </span>
-            <div className="p-2.5 bg-[#8B5CF6]/15 text-[#8B5CF6] rounded-xl border border-[#8B5CF6]/30">
-              <HiOutlineTrendingUp size={20} />
-            </div>
-          </div>
-          <p
-            className={`text-2xl font-extrabold mt-2 tracking-tight ${
-              balance >= 0 ? 'text-[#8B5CF6]' : 'text-[#FB7185]'
-            }`}
-          >
-            {formatCurrency(balance)}
-          </p>
-          <span className="text-[11px] font-medium text-[#71717A] mt-1 block">Net cash margin</span>
-        </div>
-
-        <div className="bg-[#14101F] p-5 rounded-2xl border border-[#2A2038] shadow-card hover:border-[#8B5CF6]/40 transition-all duration-200">
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-[#71717A] font-semibold uppercase tracking-wider">
-              Savings Rate
-            </span>
-            <div className="p-2.5 bg-[#EC4899]/15 text-[#EC4899] rounded-xl border border-[#EC4899]/30">
-              <HiOutlineDocumentReport size={20} />
-            </div>
-          </div>
-          <p className="text-2xl font-extrabold text-[#EC4899] mt-2 tracking-tight">
-            {savingsRate}%
-          </p>
-          <span className="text-[11px] font-medium text-[#71717A] mt-1 block">Income preserved</span>
-        </div>
+        <KpiCard
+          title={advancedData ? 'Period Income' : 'Cumulative Income'}
+          value={formatCurrency(income)}
+          accent="emerald"
+          valueTone="emerald"
+          subtitle="Registered receipts"
+          icon={HiOutlineCash}
+        />
+        <KpiCard
+          title={advancedData ? 'Period Expenses' : 'Cumulative Expenses'}
+          value={formatCurrency(expense)}
+          accent="rose"
+          valueTone="rose"
+          subtitle="Recorded debits"
+          icon={HiOutlineCreditCard}
+        />
+        <KpiCard
+          title="Net Surplus / Deficit"
+          value={formatCurrency(balance)}
+          accent={balance >= 0 ? 'purple' : 'rose'}
+          valueTone={balance >= 0 ? 'purple' : 'rose'}
+          subtitle="Net cash margin"
+          icon={HiOutlineTrendingUp}
+        />
+        <KpiCard
+          title="Savings Rate"
+          value={`${savingsRate}%`}
+          accent="cyan"
+          valueTone="cyan"
+          subtitle="Income preserved"
+          icon={HiOutlineDocumentReport}
+        />
       </div>
 
       {/* Net Worth & Known Liquidity Snapshot Card */}
-      <div className="bg-gradient-to-r from-[#14101F] via-[#1B1429] to-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="print-card bg-gradient-to-r from-[#14101F] via-[#1B1429] to-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2">
             <span className="text-xs font-bold uppercase tracking-wider text-[#34D399]">
               ✦ Net Position Assessment
             </span>
-            <span className="text-[10px] text-[#A1A1AA] bg-[#0D0915] border border-[#2A2038] px-2 py-0.5 rounded-full">
+            <span className="text-xs text-[#B4B4C0] bg-[#0D0915] border border-[#2A2038] px-2 py-0.5 rounded-full">
               Known Financial Data
             </span>
           </div>
-          <h2 className="text-xl font-extrabold text-[#F8FAFC] mt-1">
+          <h2 className="text-xl font-extrabold text-[#F8FAFC] mt-1 tabular-nums">
             Total Known Net Worth: {formatCurrency(knownNetWorth)}
           </h2>
-          <p className="text-xs text-[#A1A1AA] mt-1 max-w-xl">
-            Calculated strictly from supported records: Liquid Surplus ({formatCurrency(balance)}) + Active Milestone Capital ({formatCurrency(totalSavedInGoals)}). External debt or unrecorded real estate is excluded.
+          <p className="text-xs text-[#B4B4C0] mt-1 max-w-xl tabular-nums">
+            Calculated strictly from supported records: Cumulative Liquidity ({formatCurrency(cumulativeLiquidity)}) + Active Milestone Capital ({formatCurrency(totalSavedInGoals)}). External debt or unrecorded real estate is excluded.
           </p>
         </div>
 
         <div className="flex items-center gap-3 text-xs flex-shrink-0">
           <div className="p-3 bg-[#0D0915] rounded-xl border border-[#2A2038] text-center">
-            <span className="text-[#71717A] text-[10px] block">Cash Surplus</span>
-            <span className="font-bold text-[#34D399]">{formatCurrency(balance)}</span>
+            <span className="text-[#9494A6] text-xs block">Cash Surplus</span>
+            <span className="font-bold text-[#34D399] tabular-nums">{formatCurrency(cumulativeLiquidity)}</span>
           </div>
           <div className="p-3 bg-[#0D0915] rounded-xl border border-[#2A2038] text-center">
-            <span className="text-[#71717A] text-[10px] block">Goal Reserves</span>
-            <span className="font-bold text-[#A855F7]">{formatCurrency(totalSavedInGoals)}</span>
+            <span className="text-[#9494A6] text-xs block">Goal Reserves</span>
+            <span className="font-bold text-[#C084FC] tabular-nums">{formatCurrency(totalSavedInGoals)}</span>
           </div>
         </div>
       </div>
 
       {/* Trend Chart (Bar or Line toggle) */}
-      <div className="bg-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card">
+      <div className="print-card bg-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
           <div>
             <h2 className="text-base font-bold text-[#F8FAFC] tracking-tight">Monthly Cash Flow Trend</h2>
-            <p className="text-xs text-[#71717A] mt-0.5">Compare incoming vs outgoing capital over rolling months</p>
+            <p className="text-xs text-[#9494A6] mt-0.5">Compare incoming vs outgoing capital over rolling months</p>
           </div>
-          <div className="inline-flex rounded-xl border border-[#2A2038] p-1 bg-[#0D0915] text-xs font-semibold">
+          <div className="no-print inline-flex rounded-xl border border-[#2A2038] p-1 bg-[#0D0915] text-xs font-semibold">
             <button
               type="button"
               onClick={() => setChartType('bar')}
+              aria-pressed={chartType === 'bar'}
               className={`px-3 py-1.5 rounded-lg transition-all ${
                 chartType === 'bar'
                   ? 'bg-[#2A1747] text-[#F8FAFC] border border-[#8B5CF6]/40 shadow-sm'
-                  : 'text-[#71717A] hover:text-[#F8FAFC]'
+                  : 'text-[#9494A6] hover:text-[#F8FAFC]'
               }`}
             >
               Bar Chart
@@ -384,10 +388,11 @@ export default function ReportsPage() {
             <button
               type="button"
               onClick={() => setChartType('line')}
+              aria-pressed={chartType === 'line'}
               className={`px-3 py-1.5 rounded-lg transition-all ${
                 chartType === 'line'
                   ? 'bg-[#2A1747] text-[#F8FAFC] border border-[#8B5CF6]/40 shadow-sm'
-                  : 'text-[#71717A] hover:text-[#F8FAFC]'
+                  : 'text-[#9494A6] hover:text-[#F8FAFC]'
               }`}
             >
               Line Chart
@@ -395,70 +400,74 @@ export default function ReportsPage() {
           </div>
         </div>
 
-        <div className="h-80 w-full">
-          {monthlyTrends.length === 0 ? (
+        <div className="min-h-[320px] w-full flex flex-col justify-center">
+          {activeMonthlyTrends.length === 0 ? (
             <EmptyState
               title="No historical trend data"
               description="Historical monthly trends will plot here as transactions accumulate across multiple months."
             />
           ) : chartType === 'bar' ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={monthlyTrends} margin={{ top: 10, right: 20, left: 0, bottom: 10 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#2A2038" />
-                <XAxis dataKey="label" stroke="#71717A" fontSize={12} tickLine={false} />
-                <YAxis stroke="#71717A" fontSize={12} tickLine={false} axisLine={false} />
-                <Tooltip
-                  formatter={(val) => [formatCurrency(val), '']}
-                  contentStyle={{
-                    backgroundColor: '#0D0915',
-                    borderRadius: '12px',
-                    border: '1px solid #2A2038',
-                    color: '#F8FAFC',
-                    fontSize: '12px',
-                    boxShadow: '0 10px 15px -3px rgba(0,0,0,0.3)',
-                  }}
-                />
-                <Legend verticalAlign="top" height={36} iconType="circle" />
-                <Bar dataKey="income" name="Income" fill="#34D399" radius={[6, 6, 0, 0]} maxBarSize={36} />
-                <Bar dataKey="expense" name="Expense" fill="#FB7185" radius={[6, 6, 0, 0]} maxBarSize={36} />
-              </BarChart>
-            </ResponsiveContainer>
+            <div className="h-80 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={activeMonthlyTrends} margin={{ top: 10, right: 20, left: 0, bottom: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#2A2038" />
+                  <XAxis dataKey="label" stroke="#9494A6" fontSize={12} tickLine={false} />
+                  <YAxis stroke="#9494A6" fontSize={12} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    formatter={(val) => [formatCurrency(val), '']}
+                    contentStyle={{
+                      backgroundColor: '#0D0915',
+                      borderRadius: '12px',
+                      border: '1px solid #2A2038',
+                      color: '#F8FAFC',
+                      fontSize: '12px',
+                      boxShadow: '0 10px 15px -3px rgba(0,0,0,0.3)',
+                    }}
+                  />
+                  <Legend verticalAlign="top" height={36} iconType="circle" />
+                  <Bar dataKey="income" name="Income" fill="#34D399" radius={[6, 6, 0, 0]} maxBarSize={36} />
+                  <Bar dataKey="expense" name="Expense" fill="#FB7185" radius={[6, 6, 0, 0]} maxBarSize={36} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={monthlyTrends} margin={{ top: 10, right: 20, left: 0, bottom: 10 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#2A2038" />
-                <XAxis dataKey="label" stroke="#71717A" fontSize={12} tickLine={false} />
-                <YAxis stroke="#71717A" fontSize={12} tickLine={false} axisLine={false} />
-                <Tooltip
-                  formatter={(val) => [formatCurrency(val), '']}
-                  contentStyle={{
-                    backgroundColor: '#0D0915',
-                    borderRadius: '12px',
-                    border: '1px solid #2A2038',
-                    color: '#F8FAFC',
-                    fontSize: '12px',
-                    boxShadow: '0 10px 15px -3px rgba(0,0,0,0.3)',
-                  }}
-                />
-                <Legend verticalAlign="top" height={36} iconType="circle" />
-                <Line
-                  type="monotone"
-                  dataKey="income"
-                  name="Income"
-                  stroke="#34D399"
-                  strokeWidth={3}
-                  dot={{ r: 4, strokeWidth: 2, fill: '#08060D' }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="expense"
-                  name="Expense"
-                  stroke="#FB7185"
-                  strokeWidth={3}
-                  dot={{ r: 4, strokeWidth: 2, fill: '#08060D' }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+            <div className="h-80 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={activeMonthlyTrends} margin={{ top: 10, right: 20, left: 0, bottom: 10 }}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#2A2038" />
+                  <XAxis dataKey="label" stroke="#9494A6" fontSize={12} tickLine={false} />
+                  <YAxis stroke="#9494A6" fontSize={12} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    formatter={(val) => [formatCurrency(val), '']}
+                    contentStyle={{
+                      backgroundColor: '#0D0915',
+                      borderRadius: '12px',
+                      border: '1px solid #2A2038',
+                      color: '#F8FAFC',
+                      fontSize: '12px',
+                      boxShadow: '0 10px 15px -3px rgba(0,0,0,0.3)',
+                    }}
+                  />
+                  <Legend verticalAlign="top" height={36} iconType="circle" />
+                  <Line
+                    type="monotone"
+                    dataKey="income"
+                    name="Income"
+                    stroke="#34D399"
+                    strokeWidth={3}
+                    dot={{ r: 4, strokeWidth: 2, fill: '#08060D' }}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="expense"
+                    name="Expense"
+                    stroke="#FB7185"
+                    strokeWidth={3}
+                    dot={{ r: 4, strokeWidth: 2, fill: '#08060D' }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
           )}
         </div>
       </div>
@@ -466,49 +475,51 @@ export default function ReportsPage() {
       {/* Category Breakdown Sections (Expenses & Income) */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Expense Category Breakdown */}
-        <div className="bg-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card space-y-4">
+        <div className="print-card bg-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-[#F8FAFC] tracking-tight">Expense by Category</h2>
-              <p className="text-xs text-[#71717A] mt-0.5">Allocation across expense classifications</p>
+              <p className="text-xs text-[#9494A6] mt-0.5">Allocation across expense classifications</p>
             </div>
-            <span className="text-xs font-bold text-[#FB7185] bg-[#FB7185]/15 border border-[#FB7185]/30 px-2.5 py-1 rounded-full">
+            <span className="text-xs font-bold text-[#FB7185] bg-[#FB7185]/15 border border-[#FB7185]/30 px-2.5 py-1 rounded-full tabular-nums">
               Total: {formatCurrency(totalExpense)}
             </span>
           </div>
 
-          <div className="h-64 w-full">
+          <div className="min-h-[256px] w-full flex flex-col justify-center">
             {expenseCategories.length === 0 || totalExpense === 0 ? (
               <EmptyState
                 title="No expense data"
                 description="Category distributions appear after recording expenses."
               />
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={nonZeroExpenseCategories.length > 0 ? nonZeroExpenseCategories : expenseCategories}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={55}
-                    outerRadius={85}
-                    paddingAngle={4}
-                    dataKey="total"
-                    nameKey="category_name"
-                  >
-                    {(nonZeroExpenseCategories.length > 0 ? nonZeroExpenseCategories : expenseCategories).map(
-                      (_, index) => (
-                        <Cell key={`expense-cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      )
-                    )}
-                  </Pie>
-                  <Tooltip
-                    formatter={(val) => [formatCurrency(val), 'Total Spent']}
-                    contentStyle={{ backgroundColor: '#0D0915', borderRadius: '12px', border: '1px solid #2A2038', color: '#F8FAFC', fontSize: '12px' }}
-                  />
-                  <Legend verticalAlign="bottom" height={36} iconType="circle" />
-                </PieChart>
-              </ResponsiveContainer>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={nonZeroExpenseCategories.length > 0 ? nonZeroExpenseCategories : expenseCategories}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={55}
+                      outerRadius={85}
+                      paddingAngle={4}
+                      dataKey="total"
+                      nameKey="category_name"
+                    >
+                      {(nonZeroExpenseCategories.length > 0 ? nonZeroExpenseCategories : expenseCategories).map(
+                        (_, index) => (
+                          <Cell key={`expense-cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                        )
+                      )}
+                    </Pie>
+                    <Tooltip
+                      formatter={(val) => [formatCurrency(val), 'Total Spent']}
+                      contentStyle={{ backgroundColor: '#0D0915', borderRadius: '12px', border: '1px solid #2A2038', color: '#F8FAFC', fontSize: '12px' }}
+                    />
+                    <Legend verticalAlign="bottom" height={36} iconType="circle" />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
             )}
           </div>
 
@@ -517,13 +528,13 @@ export default function ReportsPage() {
             <div className="overflow-x-auto pt-3 border-t border-[#2A2038]">
               <table className="w-full text-xs text-left">
                 <thead>
-                  <tr className="text-[#71717A] border-b border-[#2A2038] text-[11px] uppercase tracking-wider font-semibold">
+                  <tr className="text-[#9494A6] border-b border-[#2A2038] text-xs uppercase tracking-wider font-semibold">
                     <th className="pb-2.5 font-semibold">Category</th>
                     <th className="pb-2.5 text-right font-semibold">Amount</th>
                     <th className="pb-2.5 text-right font-semibold">Share</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#2A2038] text-[#A1A1AA]">
+                <tbody className="divide-y divide-[#2A2038] text-[#B4B4C0]">
                   {expenseCategories.map((c, i) => {
                     const share = totalExpense > 0 ? ((parseFloat(c.total || 0) / totalExpense) * 100).toFixed(1) : '0.0';
                     return (
@@ -535,10 +546,10 @@ export default function ReportsPage() {
                           />
                           {c.category_name}
                         </td>
-                        <td className="py-2.5 text-right font-bold text-[#FB7185]">
+                        <td className="py-2.5 text-right font-bold text-[#FB7185] tabular-nums">
                           {formatCurrency(c.total || 0)}
                         </td>
-                        <td className="py-2.5 text-right text-[#71717A] font-semibold">{share}%</td>
+                        <td className="py-2.5 text-right text-[#9494A6] font-semibold tabular-nums">{share}%</td>
                       </tr>
                     );
                   })}
@@ -549,49 +560,51 @@ export default function ReportsPage() {
         </div>
 
         {/* Income Category Breakdown */}
-        <div className="bg-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card space-y-4">
+        <div className="print-card bg-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-[#F8FAFC] tracking-tight">Income by Category</h2>
-              <p className="text-xs text-[#71717A] mt-0.5">Distribution across revenue streams</p>
+              <p className="text-xs text-[#9494A6] mt-0.5">Distribution across revenue streams</p>
             </div>
-            <span className="text-xs font-bold text-[#34D399] bg-[#34D399]/15 border border-[#34D399]/30 px-2.5 py-1 rounded-full">
+            <span className="text-xs font-bold text-[#34D399] bg-[#34D399]/15 border border-[#34D399]/30 px-2.5 py-1 rounded-full tabular-nums">
               Total: {formatCurrency(totalIncome)}
             </span>
           </div>
 
-          <div className="h-64 w-full">
+          <div className="min-h-[256px] w-full flex flex-col justify-center">
             {incomeCategories.length === 0 || totalIncome === 0 ? (
               <EmptyState
                 title="No income data"
                 description="Revenue sources will be visualized here upon recording income entries."
               />
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={nonZeroIncomeCategories.length > 0 ? nonZeroIncomeCategories : incomeCategories}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={55}
-                    outerRadius={85}
-                    paddingAngle={4}
-                    dataKey="total"
-                    nameKey="category_name"
-                  >
-                    {(nonZeroIncomeCategories.length > 0 ? nonZeroIncomeCategories : incomeCategories).map(
-                      (_, index) => (
-                        <Cell key={`income-cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                      )
-                    )}
-                  </Pie>
-                  <Tooltip
-                    formatter={(val) => [formatCurrency(val), 'Total Income']}
-                    contentStyle={{ backgroundColor: '#0D0915', borderRadius: '12px', border: '1px solid #2A2038', color: '#F8FAFC', fontSize: '12px' }}
-                  />
-                  <Legend verticalAlign="bottom" height={36} iconType="circle" />
-                </PieChart>
-              </ResponsiveContainer>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={nonZeroIncomeCategories.length > 0 ? nonZeroIncomeCategories : incomeCategories}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={55}
+                      outerRadius={85}
+                      paddingAngle={4}
+                      dataKey="total"
+                      nameKey="category_name"
+                    >
+                      {(nonZeroIncomeCategories.length > 0 ? nonZeroIncomeCategories : incomeCategories).map(
+                        (_, index) => (
+                          <Cell key={`income-cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                        )
+                      )}
+                    </Pie>
+                    <Tooltip
+                      formatter={(val) => [formatCurrency(val), 'Total Income']}
+                      contentStyle={{ backgroundColor: '#0D0915', borderRadius: '12px', border: '1px solid #2A2038', color: '#F8FAFC', fontSize: '12px' }}
+                    />
+                    <Legend verticalAlign="bottom" height={36} iconType="circle" />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
             )}
           </div>
 
@@ -600,13 +613,13 @@ export default function ReportsPage() {
             <div className="overflow-x-auto pt-3 border-t border-[#2A2038]">
               <table className="w-full text-xs text-left">
                 <thead>
-                  <tr className="text-[#71717A] border-b border-[#2A2038] text-[11px] uppercase tracking-wider font-semibold">
+                  <tr className="text-[#9494A6] border-b border-[#2A2038] text-xs uppercase tracking-wider font-semibold">
                     <th className="pb-2.5 font-semibold">Category</th>
                     <th className="pb-2.5 text-right font-semibold">Amount</th>
                     <th className="pb-2.5 text-right font-semibold">Share</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#2A2038] text-[#A1A1AA]">
+                <tbody className="divide-y divide-[#2A2038] text-[#B4B4C0]">
                   {incomeCategories.map((c, i) => {
                     const share = totalIncome > 0 ? ((parseFloat(c.total || 0) / totalIncome) * 100).toFixed(1) : '0.0';
                     return (
@@ -618,10 +631,10 @@ export default function ReportsPage() {
                           />
                           {c.category_name}
                         </td>
-                        <td className="py-2.5 text-right font-bold text-[#34D399]">
+                        <td className="py-2.5 text-right font-bold text-[#34D399] tabular-nums">
                           {formatCurrency(c.total || 0)}
                         </td>
-                        <td className="py-2.5 text-right text-[#71717A] font-semibold">{share}%</td>
+                        <td className="py-2.5 text-right text-[#9494A6] font-semibold tabular-nums">{share}%</td>
                       </tr>
                     );
                   })}
@@ -634,15 +647,15 @@ export default function ReportsPage() {
 
       {/* Recurring Transactions & Subscriptions Tracker Card */}
       {recurringTxs.length > 0 && (
-        <div className="bg-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card space-y-3">
+        <div className="print-card bg-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <HiOutlineRefresh className="text-[#A855F7]" size={18} />
+              <HiOutlineRefresh className="text-[#A855F7]" size={18} aria-hidden="true" />
               <h2 className="text-base font-bold text-[#F8FAFC]">
                 Detected Recurring Expenses & Subscriptions
               </h2>
             </div>
-            <span className="text-[11px] text-[#A1A1AA]">
+            <span className="text-xs text-[#B4B4C0]">
               {recurringTxs.length} recurring schedules
             </span>
           </div>
@@ -655,16 +668,16 @@ export default function ReportsPage() {
               >
                 <div>
                   <h3 className="text-xs font-bold text-[#F8FAFC]">{sub.name}</h3>
-                  <span className="text-[10px] text-[#A855F7] font-semibold">{sub.category}</span>
-                  <p className="text-[11px] text-[#71717A] mt-1">
-                    Frequency: <span className="text-[#A1A1AA] font-semibold">{sub.frequency}</span>
+                  <span className="text-xs text-[#C084FC] font-semibold">{sub.category}</span>
+                  <p className="text-xs text-[#9494A6] mt-1">
+                    Frequency: <span className="text-[#B4B4C0] font-semibold">{sub.frequency}</span>
                   </p>
-                  <p className="text-[11px] text-[#71717A]">
+                  <p className="text-xs text-[#9494A6]">
                     Next Expected: <span className="text-[#F8FAFC] font-medium">{sub.nextExpectedDate ? formatDate(sub.nextExpectedDate) : '—'}</span>
                   </p>
                 </div>
                 <span
-                  className={`text-sm font-bold ${
+                  className={`text-sm font-bold tabular-nums ${
                     sub.type === 'income' ? 'text-[#34D399]' : 'text-[#FB7185]'
                   }`}
                 >
@@ -678,9 +691,9 @@ export default function ReportsPage() {
 
       {/* Savings Recommendations */}
       {recommendations.length > 0 && (
-        <div className="bg-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card space-y-3">
+        <div className="print-card bg-[#14101F] p-6 rounded-2xl border border-[#2A2038] shadow-card space-y-3">
           <div className="flex items-center gap-2">
-            <HiOutlineSparkles className="text-[#EC4899]" size={18} />
+            <HiOutlineSparkles className="text-[#EC4899]" size={18} aria-hidden="true" />
             <h2 className="text-base font-bold text-[#F8FAFC]">Personalized Savings Suggestions</h2>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -692,12 +705,12 @@ export default function ReportsPage() {
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-bold text-[#F8FAFC]">{rec.title}</h3>
                   {rec.potentialSavings > 0 && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30">
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-[#34D399]/15 text-[#34D399] border border-[#34D399]/30 tabular-nums">
                       +{formatCurrency(rec.potentialSavings)}/mo
                     </span>
                   )}
                 </div>
-                <p className="text-xs text-[#A1A1AA] leading-relaxed">{rec.advice}</p>
+                <p className="text-xs text-[#B4B4C0] leading-relaxed">{rec.advice}</p>
               </div>
             ))}
           </div>

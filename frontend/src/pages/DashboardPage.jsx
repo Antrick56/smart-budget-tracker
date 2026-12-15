@@ -1,9 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { usePreferences } from '../context/PreferencesContext';
-import SummaryCard from '../components/SummaryCard';
 import QuickActions from '../components/QuickActions';
 import FinancialHealthScore from '../components/FinancialHealthScore';
 import SpendingInsights from '../components/SpendingInsights';
@@ -12,6 +11,7 @@ import SkeletonLoader from '../components/SkeletonLoader';
 import EmptyState from '../components/EmptyState';
 import TransactionForm from '../components/TransactionForm';
 import { HomeIndicator } from '../components/BackButton';
+import { KpiCard, Modal, Button } from '../components/ui';
 import {
   HiOutlineCash,
   HiOutlineCreditCard,
@@ -21,7 +21,6 @@ import {
   HiOutlinePlus,
   HiOutlineCalendar,
   HiOutlineSparkles,
-  HiOutlineX,
 } from 'react-icons/hi';
 import {
   BarChart,
@@ -38,7 +37,20 @@ import {
 } from 'recharts';
 import toast from 'react-hot-toast';
 
-const PIE_COLORS = ['#8B5CF6', '#EC4899', '#34D399', '#FB7185', '#A855F7', '#DB2777', '#FBBF24', '#06B6D4'];
+const PIE_COLORS = ['#8B5CF6', '#EC4899', '#34D399', '#FB7185', '#A855F7', '#DB2777', '#FBBF24', '#22D3EE'];
+
+const TIMEFRAME_OPTIONS = [
+  { id: 'all', label: 'All Time' },
+  { id: 'month', label: 'This Month' },
+  { id: '3months', label: 'Last 3 Months' },
+];
+
+function toLocalIsoDate(d) {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
 
 export default function DashboardPage() {
   const { user } = useAuth();
@@ -46,6 +58,7 @@ export default function DashboardPage() {
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
+  const [timeframe, setTimeframe] = useState('all'); // 'all' | 'month' | '3months'
   const [summary, setSummary] = useState(null);
   const [recentTransactions, setRecentTransactions] = useState([]);
   const [monthlyTrends, setMonthlyTrends] = useState([]);
@@ -60,37 +73,100 @@ export default function DashboardPage() {
   // Quick Add Transaction Modal on Dashboard
   const [isAddTxModalOpen, setIsAddTxModalOpen] = useState(false);
 
+  const dateWindow = useMemo(() => {
+    if (timeframe === 'all') return null;
+    const now = new Date();
+    const end_date = toLocalIsoDate(now);
+    const start =
+      timeframe === 'month'
+        ? new Date(now.getFullYear(), now.getMonth(), 1)
+        : new Date(now.getFullYear(), now.getMonth() - 2, 1);
+    return { start_date: toLocalIsoDate(start), end_date };
+  }, [timeframe]);
+
   const loadDashboardData = useCallback(async () => {
     setLoading(true);
     try {
-      const [sumRes, txRes, trendRes, catRes, goalsRes, budgetsRes, userCatsRes, aiInsightsRes] = await Promise.all([
-        api.get('/reports/summary'),
+      const reportRequests = dateWindow
+        ? [
+            api.get('/reports/advanced', { params: dateWindow }),
+            api.get('/reports/monthly-trend'),
+          ]
+        : [
+            api.get('/reports/summary'),
+            api.get('/reports/by-category'),
+            api.get('/reports/monthly-trend'),
+          ];
+
+      const [
+        reportResults,
+        txRes,
+        goalsRes,
+        budgetsRes,
+        userCatsRes,
+        aiInsightsRes,
+      ] = await Promise.all([
+        Promise.all(reportRequests),
         api.get('/transactions?limit=5'),
-        api.get('/reports/monthly-trend'),
-        api.get('/reports/by-category'),
         api.get('/goals'),
         api.get('/budgets'),
         api.get('/categories'),
         api.get('/ai/insights').catch(() => ({ data: { success: false } })),
       ]);
 
-      if (sumRes.data?.data) setSummary(sumRes.data.data);
-      if (txRes.data?.data) setRecentTransactions(txRes.data.data);
-      if (trendRes.data?.data) setMonthlyTrends(trendRes.data.data);
-      if (catRes.data?.data) {
-        setCategoryData(catRes.data.data.filter((c) => (c.type ? c.type === 'expense' : true)));
+      if (dateWindow) {
+        const [advRes, trendRes] = reportResults;
+        const adv = advRes.data?.data;
+        if (adv?.summary) setSummary(adv.summary);
+        if (adv?.categories) {
+          setCategoryData(adv.categories.filter((c) => (c.type ? c.type === 'expense' : true)));
+        }
+        if (adv?.transactions) {
+          const monthMap = {};
+          const monthNames = ['', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+          adv.transactions.forEach((t) => {
+            if (!t.date) return;
+            const [yStr, mStr] = t.date.split('-');
+            const yr = parseInt(yStr, 10);
+            const mo = parseInt(mStr, 10);
+            const key = `${yr}-${String(mo).padStart(2, '0')}`;
+            if (!monthMap[key]) monthMap[key] = { year: yr, month: mo, income: 0, expense: 0 };
+            const amt = parseFloat(t.amount || 0);
+            if (t.type === 'income') monthMap[key].income += amt;
+            else if (t.type === 'expense') monthMap[key].expense += amt;
+          });
+          setMonthlyTrends(
+            Object.keys(monthMap)
+              .sort()
+              .map((k) => ({
+                ...monthMap[k],
+                label: `${monthNames[monthMap[k].month]} ${monthMap[k].year}`,
+              }))
+          );
+        } else if (trendRes.data?.data) {
+          setMonthlyTrends(trendRes.data.data);
+        }
+      } else {
+        const [sumRes, catRes, trendRes] = reportResults;
+        if (sumRes.data?.data) setSummary(sumRes.data.data);
+        if (trendRes.data?.data) setMonthlyTrends(trendRes.data.data);
+        if (catRes.data?.data) {
+          setCategoryData(catRes.data.data.filter((c) => (c.type ? c.type === 'expense' : true)));
+        }
       }
+
+      if (txRes.data?.data) setRecentTransactions(txRes.data.data);
       if (goalsRes.data?.data) setGoals(goalsRes.data.data.slice(0, 3));
       if (budgetsRes.data?.data) setBudgets(budgetsRes.data.data);
       if (userCatsRes.data?.data) setCategories(userCatsRes.data.data);
       if (aiInsightsRes.data?.data) setInsightsData(aiInsightsRes.data.data);
     } catch (err) {
       console.error('Dashboard data error:', err);
-      toast.error('Failed to load dashboard data');
+      toast.error('Failed to load dashboard data', { id: 'dashboard-fetch-error' });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [dateWindow]);
 
   useEffect(() => {
     loadDashboardData();
@@ -151,27 +227,46 @@ export default function DashboardPage() {
             <h1 className="text-2xl md:text-3xl font-extrabold tracking-tight text-[#F8FAFC]">
               Welcome back, {user?.name || 'User'}
             </h1>
-            <p className="text-[#A1A1AA] text-xs md:text-sm mt-1 flex items-center gap-1.5">
-              <HiOutlineCalendar size={15} className="text-[#71717A]" />
+            <p className="text-[#B4B4C0] text-xs md:text-sm mt-1 flex items-center gap-1.5">
+              <HiOutlineCalendar size={15} className="text-[#9494A6]" aria-hidden="true" />
               <span>{todayDateString}</span>
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            {/* Timeframe Selector */}
+            <div
+              role="group"
+              aria-label="Dashboard timeframe"
+              className="inline-flex rounded-xl border border-[#2A2038] bg-[#0D0915] p-1 text-xs font-semibold"
+            >
+              {TIMEFRAME_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setTimeframe(opt.id)}
+                  aria-pressed={timeframe === opt.id}
+                  className={`px-2.5 py-1.5 rounded-lg transition-all ${
+                    timeframe === opt.id
+                      ? 'bg-[#2A1747] text-[#F8FAFC] border border-[#8B5CF6]/40 shadow-sm'
+                      : 'text-[#9494A6] hover:text-[#F8FAFC] border border-transparent'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
             <Link
               to="/reports"
-              className="px-4 py-2.5 rounded-xl bg-[#14101F] hover:bg-[#1B1429] text-[#F8FAFC] text-xs md:text-sm font-semibold transition border border-[#2A2038]"
+              className="min-h-[40px] inline-flex items-center px-4 py-2 rounded-xl bg-[#14101F] hover:bg-[#1B1429] text-[#F8FAFC] text-xs md:text-sm font-semibold transition border border-[#2A2038]"
             >
               View Reports
             </Link>
-            <button
-              type="button"
-              onClick={() => setIsAddTxModalOpen(true)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#8B5CF6] to-[#DB2777] hover:from-[#7C3AED] hover:to-[#BE185D] text-white text-xs md:text-sm font-semibold shadow-glow-purple transition-all hover:scale-[1.02] active:scale-[0.98]"
-            >
-              <HiOutlinePlus size={18} />
+            <Button onClick={() => setIsAddTxModalOpen(true)}>
+              <HiOutlinePlus size={18} aria-hidden="true" />
               Add Transaction
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -199,33 +294,37 @@ export default function DashboardPage() {
 
       {/* Summary KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <SummaryCard
+        <KpiCard
           title="Total Income"
           value={formattedIncome}
-          color="emerald"
+          accent="emerald"
+          valueTone="emerald"
           subtitle={summary?.incomeCount ? `${summary.incomeCount} records` : 'Gross receipts'}
-          icon={<HiOutlineCash size={22} />}
+          icon={HiOutlineCash}
         />
-        <SummaryCard
+        <KpiCard
           title="Total Expenses"
           value={formattedExpense}
-          color="red"
+          accent="rose"
+          valueTone="rose"
           subtitle={summary?.expenseCount ? `${summary.expenseCount} records` : 'Total debits'}
-          icon={<HiOutlineCreditCard size={22} />}
+          icon={HiOutlineCreditCard}
         />
-        <SummaryCard
+        <KpiCard
           title="Net Cash Flow"
           value={formattedNetBalance}
-          color={balance >= 0 ? 'purple' : 'red'}
+          accent={balance >= 0 ? 'purple' : 'rose'}
+          valueTone={balance >= 0 ? 'purple' : 'rose'}
           subtitle={balance >= 0 ? 'Surplus Balance' : 'Net Deficit'}
-          icon={<HiOutlineScale size={22} />}
+          icon={HiOutlineScale}
         />
-        <SummaryCard
+        <KpiCard
           title="Savings Rate"
           value={`${savingsRate}%`}
-          color="cyan"
+          accent="cyan"
+          valueTone="cyan"
           subtitle="Saved from gross income"
-          icon={<HiOutlineTrendingUp size={22} />}
+          icon={HiOutlineTrendingUp}
         />
       </div>
 
@@ -251,17 +350,17 @@ export default function DashboardPage() {
                   Monthly Trend
                 </span>
               </div>
-              <p className="text-xs text-[#A1A1AA] mt-0.5">Cash flow comparative breakdown over time</p>
+              <p className="text-xs text-[#B4B4C0] mt-0.5">Cash flow comparative breakdown over time</p>
             </div>
             <Link
               to="/reports"
-              className="text-xs text-[#A855F7] font-semibold hover:text-[#EC4899] flex items-center gap-1 transition-colors"
+              className="text-xs text-[#C084FC] font-semibold hover:text-[#EC4899] flex items-center gap-1 transition-colors"
             >
-              Detailed Analytics <HiOutlineArrowRight size={14} />
+              Detailed Analytics <HiOutlineArrowRight size={14} aria-hidden="true" />
             </Link>
           </div>
 
-          <div className="h-72 w-full">
+          <div className="min-h-[288px] w-full flex flex-col justify-center">
             {monthlyTrends.length === 0 ? (
               <EmptyState
                 title="No historical trend data"
@@ -270,27 +369,29 @@ export default function DashboardPage() {
                 onAction={() => setIsAddTxModalOpen(true)}
               />
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={monthlyTrends} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#2A2038" />
-                  <XAxis dataKey="label" stroke="#71717A" fontSize={11} tickLine={false} />
-                  <YAxis stroke="#71717A" fontSize={11} tickLine={false} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: '#0D0915',
-                      borderRadius: '12px',
-                      border: '1px solid #2A2038',
-                      color: '#F8FAFC',
-                      fontSize: '12px',
-                      boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.7)',
-                    }}
-                    formatter={(val) => [formatCurrency(val), '']}
-                  />
-                  <Legend verticalAlign="top" height={36} iconType="circle" />
-                  <Bar dataKey="income" name="Income" fill="#34D399" radius={[6, 6, 0, 0]} maxBarSize={36} />
-                  <Bar dataKey="expense" name="Expense" fill="#FB7185" radius={[6, 6, 0, 0]} maxBarSize={36} />
-                </BarChart>
-              </ResponsiveContainer>
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={monthlyTrends} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#2A2038" />
+                    <XAxis dataKey="label" stroke="#9494A6" fontSize={11} tickLine={false} />
+                    <YAxis stroke="#9494A6" fontSize={11} tickLine={false} />
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: '#0D0915',
+                        borderRadius: '12px',
+                        border: '1px solid #2A2038',
+                        color: '#F8FAFC',
+                        fontSize: '12px',
+                        boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.7)',
+                      }}
+                      formatter={(val) => [formatCurrency(val), '']}
+                    />
+                    <Legend verticalAlign="top" height={36} iconType="circle" />
+                    <Bar dataKey="income" name="Income" fill="#34D399" radius={[6, 6, 0, 0]} maxBarSize={36} />
+                    <Bar dataKey="expense" name="Expense" fill="#FB7185" radius={[6, 6, 0, 0]} maxBarSize={36} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
             )}
           </div>
         </div>
@@ -301,18 +402,18 @@ export default function DashboardPage() {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold text-[#F8FAFC]">Expense Breakdown</h2>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#FB7185]/15 text-[#FB7185] border border-[#FB7185]/30">
+                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-[#FB7185]/15 text-[#FB7185] border border-[#FB7185]/30">
                   Categories
                 </span>
               </div>
-              <p className="text-xs text-[#A1A1AA] mt-0.5">Top expenditure distribution</p>
+              <p className="text-xs text-[#B4B4C0] mt-0.5">Top expenditure distribution</p>
             </div>
-            <Link to="/categories" className="text-xs text-[#A855F7] font-semibold hover:text-[#EC4899] transition-colors">
+            <Link to="/categories" className="text-xs text-[#C084FC] font-semibold hover:text-[#EC4899] transition-colors">
               Manage
             </Link>
           </div>
 
-          <div className="h-72 w-full flex-1">
+          <div className="min-h-[288px] w-full flex-1 flex flex-col justify-center">
             {categoryData.length === 0 ||
             (nonZeroCategoryData.length === 0 && categoryData.every((c) => Number(c.total || 0) === 0)) ? (
               <EmptyState
@@ -322,36 +423,38 @@ export default function DashboardPage() {
                 onAction={() => setIsAddTxModalOpen(true)}
               />
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={nonZeroCategoryData.length > 0 ? nonZeroCategoryData : categoryData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={55}
-                    outerRadius={80}
-                    paddingAngle={4}
-                    dataKey="total"
-                    nameKey="category_name"
-                  >
-                    {(nonZeroCategoryData.length > 0 ? nonZeroCategoryData : categoryData).map((_, index) => (
-                      <Cell key={`cell-${index}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(val) => [formatCurrency(val), 'Amount']}
-                    contentStyle={{
-                      backgroundColor: '#0D0915',
-                      borderRadius: '12px',
-                      border: '1px solid #2A2038',
-                      color: '#F8FAFC',
-                      fontSize: '12px',
-                      boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.7)',
-                    }}
-                  />
-                  <Legend verticalAlign="bottom" height={36} iconType="circle" />
-                </PieChart>
-              </ResponsiveContainer>
+              <div className="h-72 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={nonZeroCategoryData.length > 0 ? nonZeroCategoryData : categoryData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={55}
+                      outerRadius={80}
+                      paddingAngle={4}
+                      dataKey="total"
+                      nameKey="category_name"
+                    >
+                      {(nonZeroCategoryData.length > 0 ? nonZeroCategoryData : categoryData).map((_, index) => (
+                        <Cell key={`cell-${index}`} fill={PIE_COLORS[index % PIE_COLORS.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      formatter={(val) => [formatCurrency(val), 'Amount']}
+                      contentStyle={{
+                        backgroundColor: '#0D0915',
+                        borderRadius: '12px',
+                        border: '1px solid #2A2038',
+                        color: '#F8FAFC',
+                        fontSize: '12px',
+                        boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.7)',
+                      }}
+                    />
+                    <Legend verticalAlign="bottom" height={36} iconType="circle" />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
             )}
           </div>
         </div>
@@ -385,7 +488,7 @@ export default function DashboardPage() {
             ) : (
               <table className="min-w-full text-left text-sm">
                 <thead>
-                  <tr className="border-b border-[#2A2038] text-[#71717A] font-semibold text-xs uppercase tracking-wider">
+                  <tr className="border-b border-[#2A2038] text-[#9494A6] font-semibold text-xs uppercase tracking-wider">
                     <th className="pb-3 font-semibold">Description</th>
                     <th className="pb-3 font-semibold">Category</th>
                     <th className="pb-3 font-semibold">Date</th>
@@ -396,16 +499,16 @@ export default function DashboardPage() {
                   {recentTransactions.map((tx) => (
                     <tr key={tx.id} className="hover:bg-[#1B1429] transition-colors">
                       <td className="py-3.5 font-medium text-[#F8FAFC]">{tx.note || 'Transaction'}</td>
-                      <td className="py-3.5 text-[#A1A1AA]">
-                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#2A1747] text-[#A855F7] border border-[#8B5CF6]/30">
+                      <td className="py-3.5 text-[#B4B4C0]">
+                        <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#2A1747] text-[#C084FC] border border-[#8B5CF6]/30">
                           {tx.category_name || 'General'}
                         </span>
                       </td>
-                      <td className="py-3.5 text-[#71717A] text-xs">
+                      <td className="py-3.5 text-[#9494A6] text-xs tabular-nums">
                         {tx.date ? formatDate(tx.date) : '—'}
                       </td>
                       <td
-                        className={`py-3.5 text-right font-bold text-sm ${
+                        className={`py-3.5 text-right font-bold text-sm tabular-nums ${
                           tx.type === 'income' ? 'text-[#34D399]' : 'text-[#FB7185]'
                         }`}
                       >
@@ -448,10 +551,10 @@ export default function DashboardPage() {
                   <div key={g.id} className="p-3.5 rounded-xl bg-[#0D0915] border border-[#2A2038]">
                     <div className="flex justify-between items-center text-sm mb-1.5">
                       <span className="font-bold text-[#F8FAFC] text-xs">{g.name}</span>
-                      <span className="text-[11px] font-semibold text-[#A1A1AA]">
+                      <span className="text-xs font-semibold text-[#B4B4C0] tabular-nums">
                         {formatCurrency(g.current_amount || 0)}{' '}
                         /{' '}
-                        <span className="text-[#71717A]">
+                        <span className="text-[#9494A6]">
                           {formatCurrency(g.target_amount || 0)}
                         </span>
                       </span>
@@ -462,8 +565,8 @@ export default function DashboardPage() {
                         style={{ width: `${Math.min(100, g.progress || 0)}%` }}
                       />
                     </div>
-                    <div className="flex justify-between items-center mt-1.5 text-[11px] text-[#71717A]">
-                      <span className="font-medium text-[#A855F7]">{g.progress || 0}% saved</span>
+                    <div className="flex justify-between items-center mt-1.5 text-xs text-[#9494A6]">
+                      <span className="font-medium text-[#C084FC] tabular-nums">{g.progress || 0}% saved</span>
                       {g.target_date && (
                         <span>Target: {formatDate(g.target_date)}</span>
                       )}
@@ -475,45 +578,33 @@ export default function DashboardPage() {
           </div>
 
           <div className="mt-5 pt-3 border-t border-[#2A2038] flex items-center justify-between">
-            <span className="text-xs text-[#71717A]">Need to cap monthly spending?</span>
+            <span className="text-xs text-[#9494A6]">Need to cap monthly spending?</span>
             <Link
               to="/budgets"
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#A855F7] hover:text-[#EC4899] transition-colors"
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#C084FC] hover:text-[#EC4899] transition-colors"
             >
-              Budgets Overview <HiOutlineArrowRight size={13} />
+              Budgets Overview <HiOutlineArrowRight size={13} aria-hidden="true" />
             </Link>
           </div>
         </div>
       </div>
 
       {/* Dashboard Quick Add Transaction Modal */}
-      {isAddTxModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 backdrop-blur-sm animate-fade-in">
-          <div className="bg-[#14101F] rounded-3xl max-w-lg w-full p-6 shadow-2xl relative border border-[#2A2038] animate-modal">
-            <div className="flex justify-between items-center mb-5 pb-3 border-b border-[#2A2038]">
-              <div>
-                <h2 className="text-lg font-bold text-[#F8FAFC]">Record New Transaction</h2>
-                <p className="text-xs text-[#A1A1AA]">Adds debit/credit with SHA-256 cryptographic audit</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsAddTxModalOpen(false)}
-                className="text-[#71717A] hover:text-[#F8FAFC] p-1.5 rounded-xl hover:bg-[#1B1429] transition"
-              >
-                <HiOutlineX size={20} />
-              </button>
-            </div>
-
-            <TransactionForm
-              onSaved={() => {
-                setIsAddTxModalOpen(false);
-                loadDashboardData();
-              }}
-              onCancel={() => setIsAddTxModalOpen(false)}
-            />
-          </div>
-        </div>
-      )}
+      <Modal
+        isOpen={isAddTxModalOpen}
+        onClose={() => setIsAddTxModalOpen(false)}
+        title="Record New Transaction"
+        subtitle="Adds a debit or credit ledger entry"
+        size="lg"
+      >
+        <TransactionForm
+          onSaved={() => {
+            setIsAddTxModalOpen(false);
+            loadDashboardData();
+          }}
+          onCancel={() => setIsAddTxModalOpen(false)}
+        />
+      </Modal>
     </div>
   );
 }

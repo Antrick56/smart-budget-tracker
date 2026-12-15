@@ -1,0 +1,20 @@
+# Phase 5 Report — Frontend State, Reports, Verification UX & UI Fixes
+
+**Date:** 2026-12-14  
+**Scope:** Resolving cross-user preference leaks, Reports date filtering/Net Worth inaccuracies, email verification UX dead-ends, Axios `/` redirect, hardcoded `₹` symbols, timezone bugs, and notification/transaction state bugs without redesigning the UI.
+
+---
+
+## 1. Bugs Fixed
+1. **Cross-User Preference Leak ([PreferencesContext.jsx](file:///d:/smart-budget-tracker/frontend/src/context/PreferencesContext.jsx)):** Removed writes to global `budgettracker_currency` / `budgettracker_date_format` keys and reset preferences to defaults on logout so preferences remain isolated per user ID.
+2. **Reports Filtering, Net Worth & CSV Export ([ReportsPage.jsx](file:///d:/smart-budget-tracker/frontend/src/pages/ReportsPage.jsx)):** Validated `startDate <= endDate`, switched category tables and monthly trend charts to filtered `advancedData`, computed `knownNetWorth` using cumulative `summary.balance`, forwarded active date filters on CSV export, and revoked object URLs.
+3. **Email Verification Dead-Ends & StrictMode Race ([VerifyEmailPage.jsx](file:///d:/smart-budget-tracker/frontend/src/pages/VerifyEmailPage.jsx), [LoginPage.jsx](file:///d:/smart-budget-tracker/frontend/src/pages/LoginPage.jsx), [SettingsPage.jsx](file:///d:/smart-budget-tracker/frontend/src/pages/SettingsPage.jsx)):** Added `useRef` StrictMode guard and resend control in `STATE.INVALID`, added inline resend action on `403 EMAIL_NOT_VERIFIED` login failures, replaced dead `/verify-email` link in Settings with direct resend action, and upgraded Settings JSON export to `Blob` URLs.
+4. **Landing Page Expired-Token Redirect ([axios.js](file:///d:/smart-budget-tracker/frontend/src/api/axios.js)):** Exempted `/` alongside `/login`, `/signup`, `/forgot-password`, `/reset-password`, and `/verify-email`.
+5. **Navbar Notifications ([Navbar.jsx](file:///d:/smart-budget-tracker/frontend/src/components/Navbar.jsx)):** Replaced hardcoded `"Blockchain Node Active"` alert with live `/integrity/status` check, guarded `JSON.parse`, and persisted cleared notifications across routes.
+6. **Goals, Blockchain Modal, Command Center & Navigation ([GoalsPage.jsx](file:///d:/smart-budget-tracker/frontend/src/pages/GoalsPage.jsx), [BlockchainIntegrityModal.jsx](file:///d:/smart-budget-tracker/frontend/src/components/BlockchainIntegrityModal.jsx), [CommandCenter.jsx](file:///d:/smart-budget-tracker/frontend/src/components/CommandCenter.jsx), [Breadcrumbs.jsx](file:///d:/smart-budget-tracker/frontend/src/components/Breadcrumbs.jsx), [Layout.jsx](file:///d:/smart-budget-tracker/frontend/src/components/Layout.jsx), [TransactionForm.jsx](file:///d:/smart-budget-tracker/frontend/src/components/TransactionForm.jsx)):** Fixed local end-of-day goal pacing, suppressed empty `'—'` goal date, replaced hardcoded `₹` with `usePreferences()`, added `/settings` breadcrumbs & Command Center navigation, refreshed Command Center search data on open, forwarded `{ openAddModal: true }` to `/transactions`, and replaced `<a href="/categories">` with `<Link>`.
+7. **Transactions Table/Modal & CSS Aliases ([TransactionsPage.jsx](file:///d:/smart-budget-tracker/frontend/src/pages/TransactionsPage.jsx), [TransactionTable.jsx](file:///d:/smart-budget-tracker/frontend/src/components/TransactionTable.jsx), [TransactionDetailModal.jsx](file:///d:/smart-budget-tracker/frontend/src/components/TransactionDetailModal.jsx), [index.css](file:///d:/smart-budget-tracker/frontend/src/index.css)):** Added 250ms search debounce + `AbortController`, pagination clamping on last-row delete, distinct `ERROR` badge, danger styling for failed/tampered detail status, fresh integrity fetch on list updates, and CSS aliases (`.animate-fadeIn`, `.animate-modal-scale`, `.no-scrollbar`).
+
+## 2. Verification Results
+- Frontend Axios unit tests (`node --test src/api/__tests__/axios.test.js`): **3 passed, 0 failed**.
+- Frontend Vite production build (`npm run build`): **PASS** (`✓ 728 modules transformed`, `✓ built in 8.54s`).
+- Live interactive Chrome browser flows remain **BLOCKED** (`DevToolsActivePort` missing).

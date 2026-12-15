@@ -9,7 +9,7 @@ export default {
           card: '#14101F',
           'card-hover': '#1B1429',
           border: '#2A2038',
-          'border-light': '#3D2F52',
+          'border-light': '#4C376B',
         },
         sidebar: {
           bg: '#0D0915',
@@ -35,22 +35,24 @@ export default {
         },
         text: {
           primary: '#F8FAFC',
-          secondary: '#A1A1AA',
-          muted: '#71717A',
+          secondary: '#B4B4C0',
+          muted: '#9494A6',
         },
         semantic: {
           income: '#34D399',
           expense: '#FB7185',
           warning: '#FBBF24',
+          info: '#22D3EE',
         },
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+        mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       boxShadow: {
-        'subtle': '0 1px 3px 0 rgba(0, 0, 0, 0.4), 0 1px 2px 0 rgba(0, 0, 0, 0.3)',
-        'card': '0 4px 12px -2px rgba(0, 0, 0, 0.5), 0 2px 6px -2px rgba(0, 0, 0, 0.4)',
-        'card-hover': '0 10px 25px -4px rgba(139, 92, 246, 0.12), 0 6px 12px -3px rgba(0, 0, 0, 0.6)',
+        subtle: '0 1px 3px 0 rgba(0, 0, 0, 0.4), 0 1px 2px 0 rgba(0, 0, 0, 0.3)',
+        card: '0 4px 12px -2px rgba(0, 0, 0, 0.5), 0 2px 6px -2px rgba(0, 0, 0, 0.4)',
+        'card-hover': '0 10px 25px -4px rgba(139, 92, 246, 0.14), 0 6px 12px -3px rgba(0, 0, 0, 0.6)',
         'glow-purple': '0 0 20px -3px rgba(139, 92, 246, 0.3)',
         'glow-pink': '0 0 20px -3px rgba(219, 39, 119, 0.3)',
       },

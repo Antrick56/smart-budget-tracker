@@ -1,13 +1,40 @@
 const { supabase } = require('../config/supabase');
+const { fetchAllRows, parsePositiveIntParam, parseDateParam } = require('../utils/queryHelpers');
+
+function _parseListFilters(query = {}) {
+  let type = null;
+  if (query.type) {
+    if (!['income', 'expense'].includes(query.type)) {
+      const err = new Error('type must be either income or expense.');
+      err.statusCode = 400;
+      throw err;
+    }
+    type = query.type;
+  }
+
+  const categoryId = query.category_id
+    ? parsePositiveIntParam(query.category_id, 'category_id')
+    : null;
+  const startDate = query.start_date ? parseDateParam(query.start_date, 'start_date') : null;
+  const endDate = query.end_date ? parseDateParam(query.end_date, 'end_date') : null;
+  if (startDate && endDate && startDate > endDate) {
+    const err = new Error('start_date cannot be after end_date.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  return { type, categoryId, startDate, endDate, search: query.search || null };
+}
 
 /**
  * List transactions with filtering, search, and pagination.
  */
-async function list(userId, query) {
+async function list(userId, query = {}) {
   const page = Math.max(1, parseInt(query.page, 10) || 1);
   const limit = Math.min(100, Math.max(1, parseInt(query.limit, 10) || 20));
   const from = (page - 1) * limit;
   const to = from + limit - 1;
+  const filters = _parseListFilters(query);
 
   let queryBuilder = supabase
     .from('transactions')
@@ -20,25 +47,14 @@ async function list(userId, query) {
     )
     .eq('user_id', userId);
 
-  if (query.type) {
-    queryBuilder = queryBuilder.eq('type', query.type);
-  }
+  if (filters.type) queryBuilder = queryBuilder.eq('type', filters.type);
+  if (filters.categoryId) queryBuilder = queryBuilder.eq('category_id', filters.categoryId);
+  if (filters.startDate) queryBuilder = queryBuilder.gte('date', filters.startDate);
+  if (filters.endDate) queryBuilder = queryBuilder.lte('date', filters.endDate);
 
-  if (query.category_id) {
-    queryBuilder = queryBuilder.eq('category_id', Number(query.category_id));
-  }
-
-  if (query.start_date) {
-    queryBuilder = queryBuilder.gte('date', query.start_date);
-  }
-
-  if (query.end_date) {
-    queryBuilder = queryBuilder.lte('date', query.end_date);
-  }
-
-  if (query.search) {
+  if (filters.search) {
     // Search in note
-    queryBuilder = queryBuilder.ilike('note', `%${query.search}%`);
+    queryBuilder = queryBuilder.ilike('note', `%${filters.search}%`);
   }
 
   const { data, count, error } = await queryBuilder
@@ -200,7 +216,7 @@ async function update(userId, transactionId, data) {
   // Verify ownership
   const { data: existing, error: exErr } = await supabase
     .from('transactions')
-    .select('id, type')
+    .select('id, type, category_id')
     .eq('id', id)
     .eq('user_id', userId)
     .maybeSingle();
@@ -216,10 +232,12 @@ async function update(userId, transactionId, data) {
   const updates = {};
   const currentType = data.type || existing.type;
 
-  // If category is changing, verify new category
-  if (data.category_id !== undefined) {
-    const categoryId = parseInt(data.category_id, 10);
-    if (isNaN(categoryId) || categoryId <= 0) {
+  // Determine target category ID and enforce category ownership & type match whenever type or category changes
+  if (data.category_id !== undefined || data.type !== undefined) {
+    const targetCategoryId =
+      data.category_id !== undefined ? parseInt(data.category_id, 10) : existing.category_id;
+
+    if (isNaN(targetCategoryId) || targetCategoryId <= 0) {
       const err = new Error('category_id must be a valid positive integer.');
       err.statusCode = 400;
       throw err;
@@ -228,7 +246,7 @@ async function update(userId, transactionId, data) {
     const { data: cat, error: catErr } = await supabase
       .from('categories')
       .select('id, type')
-      .eq('id', categoryId)
+      .eq('id', targetCategoryId)
       .eq('user_id', userId)
       .maybeSingle();
 
@@ -248,7 +266,9 @@ async function update(userId, transactionId, data) {
       throw err;
     }
 
-    updates.category_id = categoryId;
+    if (data.category_id !== undefined) {
+      updates.category_id = targetCategoryId;
+    }
   }
 
   if (data.amount !== undefined) {
@@ -276,6 +296,12 @@ async function update(userId, transactionId, data) {
 
   if (data.date !== undefined) {
     updates.date = data.date;
+  }
+
+  if (Object.keys(updates).length === 0) {
+    const err = new Error('No valid fields provided for update.');
+    err.statusCode = 400;
+    throw err;
   }
 
   const { data: tx, error: updateErr } = await supabase
@@ -343,34 +369,38 @@ async function clearAll(userId) {
 }
 
 /**
- * Get all transactions for CSV export (no pagination).
+ * Get all transactions for CSV export (paginated across PostgREST 1,000-row limits).
  */
-async function getForExport(userId, query) {
-  let queryBuilder = supabase
-    .from('transactions')
-    .select(
+async function getForExport(userId, query = {}) {
+  const filters = _parseListFilters(query);
+
+  const data = await fetchAllRows((from, to) => {
+    let queryBuilder = supabase
+      .from('transactions')
+      .select(
+        `
+        date, amount, type, note, created_at,
+        categories (name)
       `
-      date, amount, type, note, created_at,
-      categories (name)
-    `
-    )
-    .eq('user_id', userId);
+      )
+      .eq('user_id', userId);
 
-  if (query.type) queryBuilder = queryBuilder.eq('type', query.type);
-  if (query.category_id) queryBuilder = queryBuilder.eq('category_id', Number(query.category_id));
-  if (query.start_date) queryBuilder = queryBuilder.gte('date', query.start_date);
-  if (query.end_date) queryBuilder = queryBuilder.lte('date', query.end_date);
-  if (query.search) {
-    queryBuilder = queryBuilder.ilike('note', `%${query.search}%`);
-  }
+    if (filters.type) queryBuilder = queryBuilder.eq('type', filters.type);
+    if (filters.categoryId) queryBuilder = queryBuilder.eq('category_id', filters.categoryId);
+    if (filters.startDate) queryBuilder = queryBuilder.gte('date', filters.startDate);
+    if (filters.endDate) queryBuilder = queryBuilder.lte('date', filters.endDate);
+    if (filters.search) {
+      queryBuilder = queryBuilder.ilike('note', `%${filters.search}%`);
+    }
 
-  const { data, error } = await queryBuilder
-    .order('date', { ascending: false })
-    .order('created_at', { ascending: false });
+    return queryBuilder
+      .order('date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(from, to);
+  });
 
-  if (error) throw error;
-
-  return (data || []).map((row) => ({
+  return data.map((row) => ({
     date: row.date,
     category: row.categories ? row.categories.name : '',
     type: row.type,

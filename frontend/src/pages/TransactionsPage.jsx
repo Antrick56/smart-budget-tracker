@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import api from '../api/axios';
 import { getIntegrityRecord } from '../api/integrityApi';
 import TransactionTable from '../components/TransactionTable';
@@ -6,16 +7,20 @@ import TransactionForm from '../components/TransactionForm';
 import BlockchainIntegrityModal from '../components/BlockchainIntegrityModal';
 import TransactionDetailModal from '../components/TransactionDetailModal';
 import BackButton from '../components/BackButton';
+import { Modal, ConfirmDialog } from '../components/ui';
 import {
   HiOutlinePlus,
   HiOutlineDownload,
   HiOutlineSearch,
   HiOutlineX,
   HiOutlineFilter,
+  HiOutlineCreditCard,
 } from 'react-icons/hi';
 import toast from 'react-hot-toast';
 
 export default function TransactionsPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [transactions, setTransactions] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -23,19 +28,22 @@ export default function TransactionsPage() {
 
   // Filters & Pagination
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [type, setType] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [page, setPage] = useState(1);
-  const [limit, setLimit] = useState(10);
+  const [limit] = useState(10);
 
   // Modal State for Add / Edit
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingTransaction, setEditingTransaction] = useState(null);
 
-  // Detail Modal State
+  // Detail & Delete Confirm State
   const [detailTransaction, setDetailTransaction] = useState(null);
+  const [deletingTxId, setDeletingTxId] = useState(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Blockchain Integrity State
   const [integrityRecords, setIntegrityRecords] = useState({});
@@ -51,38 +59,81 @@ export default function TransactionsPage() {
     }
   };
 
-  const fetchTransactions = useCallback(async () => {
+  // Open Add Transaction modal automatically when triggered via Command Center or AI Assistant
+  useEffect(() => {
+    if (location.state?.openAddModal) {
+      setEditingTransaction(null);
+      setIsModalOpen(true);
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [location.state, location.pathname, navigate]);
+
+  // Debounce search text to prevent rapid out-of-order fetches
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const fetchTransactions = useCallback(async (signal) => {
     setLoading(true);
     try {
       const params = {
         page,
         limit,
       };
-      if (search) params.search = search;
+      if (debouncedSearch) params.search = debouncedSearch;
       if (type) params.type = type;
       if (categoryId) params.category_id = categoryId;
       if (startDate) params.start_date = startDate;
       if (endDate) params.end_date = endDate;
 
-      const res = await api.get('/transactions', { params });
-      setTransactions(res.data.data || []);
-      setTotalCount(res.data.pagination?.total || 0);
+      const res = await api.get('/transactions', { params, signal });
+      if (signal?.aborted) return;
+      const rows = res.data.data || [];
+      const total = res.data.pagination?.total || 0;
+      setTransactions(rows);
+      setTotalCount(total);
+
+      const maxPages = Math.max(1, Math.ceil(total / limit));
+      if (page > maxPages) {
+        setPage(maxPages);
+      }
     } catch (err) {
+      if (signal?.aborted || err.name === 'CanceledError') return;
       toast.error('Failed to load transactions');
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
     }
-  }, [page, limit, search, type, categoryId, startDate, endDate]);
+  }, [page, limit, debouncedSearch, type, categoryId, startDate, endDate]);
 
   useEffect(() => {
     fetchCategories();
   }, []);
 
   useEffect(() => {
-    fetchTransactions();
+    const controller = new AbortController();
+    fetchTransactions(controller.signal);
+    return () => controller.abort();
   }, [fetchTransactions]);
 
-  // Fetch integrity records for displayed transactions
+  // Dismiss Add / Edit modal on Escape key press
+  useEffect(() => {
+    if (!isModalOpen) return;
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        setIsModalOpen(false);
+        setEditingTransaction(null);
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isModalOpen]);
+
+  // Fetch fresh integrity records for displayed transactions
   useEffect(() => {
     if (!transactions || transactions.length === 0) return;
 
@@ -91,9 +142,7 @@ export default function TransactionsPage() {
       setIntegrityRecords((prev) => {
         const next = { ...prev };
         transactions.forEach((tx) => {
-          if (!next[tx.id]) {
-            next[tx.id] = { loading: true };
-          }
+          next[tx.id] = { ...(prev[tx.id] || {}), loading: true };
         });
         return next;
       });
@@ -133,14 +182,26 @@ export default function TransactionsPage() {
     setIsModalOpen(true);
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Are you sure you want to delete this transaction?')) return;
+  const handleDelete = (id) => {
+    setDeletingTxId(id);
+  };
+
+  const confirmDelete = async () => {
+    if (!deletingTxId) return;
+    setIsDeleting(true);
     try {
-      await api.delete(`/transactions/${id}`);
+      await api.delete(`/transactions/${deletingTxId}`);
       toast.success('Transaction deleted');
-      fetchTransactions();
+      setDeletingTxId(null);
+      if (transactions.length === 1 && page > 1) {
+        setPage((p) => Math.max(1, p - 1));
+      } else {
+        fetchTransactions();
+      }
     } catch (err) {
-      toast.error('Failed to delete transaction');
+      toast.error(err.response?.data?.message || 'Failed to delete transaction');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -180,6 +241,7 @@ export default function TransactionsPage() {
       document.body.appendChild(link);
       link.click();
       link.remove();
+      window.URL.revokeObjectURL(url);
       toast.success('CSV downloaded successfully');
     } catch (err) {
       toast.error('Failed to export CSV');
@@ -248,27 +310,29 @@ export default function TransactionsPage() {
             </div>
             <input
               type="text"
+              aria-label="Search transaction descriptions"
               placeholder="Search description..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setPage(1);
               }}
-              className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] placeholder-[#71717A] rounded-xl focus:border-[#8B5CF6] focus:outline-none transition"
+              className="w-full min-h-[40px] pl-9 pr-3 py-2 text-xs sm:text-sm bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] placeholder-[#9494A6] rounded-xl focus:border-[#8B5CF6] transition"
             />
           </div>
 
           {/* Type Filter */}
           <div>
             <select
+              aria-label="Filter by transaction type"
               value={type}
               onChange={(e) => {
                 setType(e.target.value);
                 setPage(1);
               }}
-              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl focus:border-[#8B5CF6] focus:outline-none transition"
+              className="w-full min-h-[40px] px-3 py-2 text-xs sm:text-sm bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl focus:border-[#8B5CF6] transition"
             >
-              <option value="">All Types (Income & Expense)</option>
+              <option value="">All Types (Income &amp; Expense)</option>
               <option value="income">Income Only</option>
               <option value="expense">Expense Only</option>
             </select>
@@ -277,12 +341,13 @@ export default function TransactionsPage() {
           {/* Category Filter */}
           <div>
             <select
+              aria-label="Filter by category"
               value={categoryId}
               onChange={(e) => {
                 setCategoryId(e.target.value);
                 setPage(1);
               }}
-              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl focus:border-[#8B5CF6] focus:outline-none transition"
+              className="w-full min-h-[40px] px-3 py-2 text-xs sm:text-sm bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl focus:border-[#8B5CF6] transition"
             >
               <option value="">All Categories</option>
               {categories.map((c) => (
@@ -297,12 +362,13 @@ export default function TransactionsPage() {
           <div>
             <input
               type="date"
+              aria-label="Filter from start date"
               value={startDate}
               onChange={(e) => {
                 setStartDate(e.target.value);
                 setPage(1);
               }}
-              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl focus:border-[#8B5CF6] focus:outline-none transition"
+              className="w-full min-h-[40px] px-3 py-2 text-xs sm:text-sm bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl focus:border-[#8B5CF6] transition"
             />
           </div>
 
@@ -310,12 +376,13 @@ export default function TransactionsPage() {
           <div>
             <input
               type="date"
+              aria-label="Filter to end date"
               value={endDate}
               onChange={(e) => {
                 setEndDate(e.target.value);
                 setPage(1);
               }}
-              className="w-full px-3 py-2 text-xs sm:text-sm bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl focus:border-[#8B5CF6] focus:outline-none transition"
+              className="w-full min-h-[40px] px-3 py-2 text-xs sm:text-sm bg-[#0D0915] border border-[#2A2038] text-[#F8FAFC] rounded-xl focus:border-[#8B5CF6] transition"
             />
           </div>
         </div>
@@ -386,34 +453,40 @@ export default function TransactionsPage() {
       </div>
 
       {/* Modal for Add / Edit Transaction */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4 backdrop-blur-sm animate-fade-in">
-          <div className="bg-[#14101F] rounded-3xl max-w-lg w-full p-6 shadow-2xl relative border border-[#2A2038] animate-modal">
-            <div className="flex justify-between items-center mb-5 pb-3 border-b border-[#2A2038]">
-              <h2 className="text-lg font-bold text-[#F8FAFC]">
-                {editingTransaction ? 'Edit Transaction' : 'Record New Transaction'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="text-[#A1A1AA] hover:text-[#F8FAFC] p-1.5 rounded-xl hover:bg-[#1B1429] transition"
-              >
-                <HiOutlineX size={20} />
-              </button>
-            </div>
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => {
+          setIsModalOpen(false);
+          setEditingTransaction(null);
+        }}
+        title={editingTransaction ? 'Edit Transaction' : 'Record New Transaction'}
+        subtitle="Changes automatically recalculate dashboard, budget, and report metrics"
+        icon={HiOutlineCreditCard}
+        size="lg"
+      >
+        <TransactionForm
+          editData={editingTransaction}
+          onSaved={() => {
+            setIsModalOpen(false);
+            setEditingTransaction(null);
+            fetchTransactions();
+          }}
+          onCancel={() => {
+            setIsModalOpen(false);
+            setEditingTransaction(null);
+          }}
+        />
+      </Modal>
 
-            <TransactionForm
-              editData={editingTransaction}
-              onSaved={() => {
-                setIsModalOpen(false);
-                setEditingTransaction(null);
-                fetchTransactions();
-              }}
-              onCancel={() => setIsModalOpen(false)}
-            />
-          </div>
-        </div>
-      )}
+      <ConfirmDialog
+        isOpen={Boolean(deletingTxId)}
+        onClose={() => setDeletingTxId(null)}
+        onConfirm={confirmDelete}
+        title="Delete Transaction"
+        message="Are you sure you want to delete this transaction record? Dependent budgets and reports will recalculate automatically."
+        confirmLabel="Delete Transaction"
+        loading={isDeleting}
+      />
 
       {/* Transaction Detail Panel Modal */}
       {detailTransaction && (

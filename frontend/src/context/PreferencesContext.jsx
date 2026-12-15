@@ -26,56 +26,42 @@ export function PreferencesProvider({ children }) {
   const { user } = useAuth();
   const storageKey = user?.id ? `budgettracker_prefs_u${user.id}` : 'budgettracker_prefs_guest';
 
-  // Read initial preferences from storage
+  // Read initial preferences from user-scoped storage (never copy prior user's globals)
   const [preferences, setPreferences] = useState(() => {
     try {
-      // Check user-scoped preference
       const savedUser = user?.id ? localStorage.getItem(`budgettracker_prefs_u${user.id}`) : null;
       if (savedUser) {
         const parsed = JSON.parse(savedUser);
         return {
-          currency: parsed.currency || 'INR',
+          currency: parsed.currency && SUPPORTED_CURRENCIES[parsed.currency] ? parsed.currency : 'INR',
           dateFormat: parsed.dateFormat || 'DD/MM/YYYY',
         };
       }
-      // Check legacy global preferences
-      const legacyCurr = localStorage.getItem('budgettracker_currency');
-      const legacyDate = localStorage.getItem('budgettracker_date_format');
-      return {
-        currency: legacyCurr && SUPPORTED_CURRENCIES[legacyCurr.toUpperCase()] ? legacyCurr.toUpperCase() : 'INR',
-        dateFormat: legacyDate || 'DD/MM/YYYY',
-      };
+      return { currency: 'INR', dateFormat: 'DD/MM/YYYY' };
     } catch {
       return { currency: 'INR', dateFormat: 'DD/MM/YYYY' };
     }
   });
 
-  // Re-sync when user changes (e.g. login or switch user)
+  // Re-sync when user changes (reset cleanly on logout, isolate per user ID on login/switch)
   useEffect(() => {
-    if (!user?.id) return;
+    if (!user?.id) {
+      setPreferences({ currency: 'INR', dateFormat: 'DD/MM/YYYY' });
+      return;
+    }
     try {
       const saved = localStorage.getItem(`budgettracker_prefs_u${user.id}`);
       if (saved) {
         const parsed = JSON.parse(saved);
         setPreferences({
-          currency: parsed.currency || 'INR',
+          currency: parsed.currency && SUPPORTED_CURRENCIES[parsed.currency] ? parsed.currency : 'INR',
           dateFormat: parsed.dateFormat || 'DD/MM/YYYY',
         });
       } else {
-        // Fall back to legacy or current
-        const legacyCurr = localStorage.getItem('budgettracker_currency');
-        const legacyDate = localStorage.getItem('budgettracker_date_format');
-        if (legacyCurr || legacyDate) {
-          const newPrefs = {
-            currency: legacyCurr && SUPPORTED_CURRENCIES[legacyCurr.toUpperCase()] ? legacyCurr.toUpperCase() : 'INR',
-            dateFormat: legacyDate || 'DD/MM/YYYY',
-          };
-          setPreferences(newPrefs);
-          localStorage.setItem(`budgettracker_prefs_u${user.id}`, JSON.stringify(newPrefs));
-        }
+        setPreferences({ currency: 'INR', dateFormat: 'DD/MM/YYYY' });
       }
     } catch {
-      // ignore storage errors
+      setPreferences({ currency: 'INR', dateFormat: 'DD/MM/YYYY' });
     }
   }, [user?.id]);
 
@@ -86,7 +72,6 @@ export function PreferencesProvider({ children }) {
       const next = { ...prev, currency: code };
       try {
         localStorage.setItem(storageKey, JSON.stringify(next));
-        localStorage.setItem('budgettracker_currency', code);
       } catch {}
       return next;
     });
@@ -98,7 +83,6 @@ export function PreferencesProvider({ children }) {
       const next = { ...prev, dateFormat: newFormat };
       try {
         localStorage.setItem(storageKey, JSON.stringify(next));
-        localStorage.setItem('budgettracker_date_format', newFormat);
       } catch {}
       return next;
     });
@@ -109,8 +93,6 @@ export function PreferencesProvider({ children }) {
       const next = { ...prev, ...newPrefs };
       try {
         localStorage.setItem(storageKey, JSON.stringify(next));
-        if (next.currency) localStorage.setItem('budgettracker_currency', next.currency);
-        if (next.dateFormat) localStorage.setItem('budgettracker_date_format', next.dateFormat);
       } catch {}
       return next;
     });

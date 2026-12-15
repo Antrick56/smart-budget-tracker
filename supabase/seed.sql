@@ -12,9 +12,10 @@
 -- =============================================================
 
 -- ── Demo user ────────────────────────────────────────────────
-INSERT INTO public.users (name, email, password) VALUES
+INSERT INTO public.users (name, email, password, is_email_verified) VALUES
   ('Demo User', 'demo@example.com',
-   '$2b$10$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36PqKe1g0bCDMx3xPMRkqKy')
+   '$2b$10$EixZaYVK1fsbw1ZfbX3OXePaWxn96p36PqKe1g0bCDMx3xPMRkqKy',
+   TRUE)
 ON CONFLICT (email) DO NOTHING;
 
 -- Grab the demo user's id and populate records
@@ -25,23 +26,35 @@ BEGIN
   SELECT id INTO uid FROM public.users WHERE email = 'demo@example.com';
 
   -- ── Income categories ──────────────────────────────────────
-  INSERT INTO public.categories (user_id, name, type) VALUES
-    (uid, 'Salary',      'income'),
-    (uid, 'Freelancing',  'income'),
-    (uid, 'Business',     'income')
-  ON CONFLICT DO NOTHING;
+  INSERT INTO public.categories (user_id, name, type)
+  SELECT uid, v.name, v.type
+  FROM (VALUES
+    ('Salary',      'income'),
+    ('Freelancing', 'income'),
+    ('Business',    'income')
+  ) AS v(name, type)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.categories c
+    WHERE c.user_id = uid AND LOWER(c.name) = LOWER(v.name) AND c.type = v.type
+  );
 
   -- ── Expense categories ─────────────────────────────────────
-  INSERT INTO public.categories (user_id, name, type) VALUES
-    (uid, 'Food',           'expense'),
-    (uid, 'Transport',      'expense'),
-    (uid, 'Rent',           'expense'),
-    (uid, 'Shopping',       'expense'),
-    (uid, 'Education',      'expense'),
-    (uid, 'Entertainment',  'expense'),
-    (uid, 'Utilities',      'expense'),
-    (uid, 'Healthcare',     'expense')
-  ON CONFLICT DO NOTHING;
+  INSERT INTO public.categories (user_id, name, type)
+  SELECT uid, v.name, v.type
+  FROM (VALUES
+    ('Food',          'expense'),
+    ('Transport',     'expense'),
+    ('Rent',          'expense'),
+    ('Shopping',      'expense'),
+    ('Education',     'expense'),
+    ('Entertainment', 'expense'),
+    ('Utilities',     'expense'),
+    ('Healthcare',    'expense')
+  ) AS v(name, type)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.categories c
+    WHERE c.user_id = uid AND LOWER(c.name) = LOWER(v.name) AND c.type = v.type
+  );
 
   -- ── Transactions — 6 months of realistic data ──────────────
   -- Jan 2026
@@ -114,10 +127,16 @@ BEGIN
   ON CONFLICT (user_id, category_id, month, year) DO NOTHING;
 
   -- ── Financial Goals ────────────────────────────────────────
-  INSERT INTO public.goals (user_id, name, target_amount, current_amount, target_date) VALUES
-    (uid, 'New Laptop',        60000, 35000, '2026-12-31'),
-    (uid, 'Emergency Fund',   200000, 80000, '2027-06-30'),
-    (uid, 'Vacation Trip',     50000, 12000, '2026-11-15')
-  ON CONFLICT DO NOTHING;
+  INSERT INTO public.goals (user_id, name, target_amount, current_amount, target_date)
+  SELECT uid, v.name, v.target_amount, v.current_amount, v.target_date::DATE
+  FROM (VALUES
+    ('New Laptop',      60000,  35000, '2026-12-31'),
+    ('Emergency Fund', 200000,  80000, '2027-06-30'),
+    ('Vacation Trip',   50000,  12000, '2026-11-15')
+  ) AS v(name, target_amount, current_amount, target_date)
+  WHERE NOT EXISTS (
+    SELECT 1 FROM public.goals g
+    WHERE g.user_id = uid AND LOWER(g.name) = LOWER(v.name)
+  );
 
 END $$;

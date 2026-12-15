@@ -4,11 +4,14 @@ const bcrypt = require('bcrypt');
 const crypto = require('crypto');
 const { supabase } = require('../config/supabase');
 const { generateToken } = require('../utils/jwt');
-const { sendVerificationEmail } = require('./emailService');
+const emailService = require('./emailService');
+const { fetchAllRows } = require('../utils/queryHelpers');
 
 const SALT_ROUNDS = 10;
 // Verification token expiry: 24 hours
 const TOKEN_EXPIRY_MS = 24 * 60 * 60 * 1000;
+// Password reset token expiry: 30 minutes
+const RESET_TOKEN_EXPIRY_MS = 30 * 60 * 1000;
 // Resend rate limit: max 1 resend per 5 minutes
 const RESEND_COOLDOWN_MS = 5 * 60 * 1000;
 
@@ -39,9 +42,8 @@ async function signup({ name, email, password }) {
         .maybeSingle();
 
       if (verifiedCheck && verifiedCheck.is_email_verified === false) {
-        await _issueAndSendToken(existing.id, normalizedEmail, name);
         const err = new Error(
-          'This email is already registered but not yet verified. A new verification link has been sent.'
+          'This email is already registered but not yet verified. Please check your inbox or use "Resend verification" on the sign-in page.'
         );
         err.statusCode = 409;
         err.verification_pending = true;
@@ -84,8 +86,26 @@ async function signup({ name, email, password }) {
   // Issue token and send verification email
   try {
     await _issueAndSendToken(user.id, normalizedEmail, name);
-  } catch (emailErr) {
-    console.error('[authService] Email token issuance/delivery failed:', emailErr.message);
+  } catch (tokenOrEmailErr) {
+    const isDbPermissionOrSchemaErr =
+      tokenOrEmailErr.code === '42501' ||
+      tokenOrEmailErr.code === 'PGRST205' ||
+      tokenOrEmailErr.isTokenStorageError;
+
+    console.error(
+      '[authService] Verification setup failed after user creation:',
+      tokenOrEmailErr.code || '',
+      tokenOrEmailErr.message
+    );
+
+    if (isDbPermissionOrSchemaErr) {
+      const err = new Error(
+        'Account created, but verification token storage failed due to database schema or permission restrictions.'
+      );
+      err.statusCode = 503;
+      throw err;
+    }
+
     const err = new Error(
       'Account created, but verification email could not be delivered. Please check email configuration or request a new link.'
     );
@@ -212,18 +232,47 @@ async function verifyEmail(rawToken) {
     throw err;
   }
 
-  // Mark token used and verify user — in sequence
-  await supabase
+  const nowIso = new Date().toISOString();
+
+  // Atomically claim the unused verification token
+  const { data: claimed, error: claimErr } = await supabase
     .from('email_verification_tokens')
-    .update({ used_at: new Date().toISOString() })
-    .eq('id', record.id);
+    .update({ used_at: nowIso })
+    .eq('id', record.id)
+    .is('used_at', null)
+    .select('id')
+    .maybeSingle();
+
+  if (claimErr) throw claimErr;
+
+  if (!claimed) {
+    const { data: userRow } = await supabase
+      .from('users')
+      .select('is_email_verified')
+      .eq('id', record.user_id)
+      .maybeSingle();
+
+    if (userRow?.is_email_verified) {
+      return { already_verified: true, message: 'Email is already verified. You can sign in.' };
+    }
+    const err = new Error('This verification link has already been used.');
+    err.statusCode = 400;
+    throw err;
+  }
 
   const { error: updateErr } = await supabase
     .from('users')
     .update({ is_email_verified: true })
     .eq('id', record.user_id);
 
-  if (updateErr) throw updateErr;
+  if (updateErr) {
+    // Roll back token claim so a transient DB write failure does not permanently burn the link
+    await supabase
+      .from('email_verification_tokens')
+      .update({ used_at: null })
+      .eq('id', record.id);
+    throw updateErr;
+  }
 
   return { already_verified: false, message: 'Email verified successfully. You can now sign in.' };
 }
@@ -414,15 +463,22 @@ async function changePassword(userId, { currentPassword, newPassword }) {
 async function exportAllUserData(userId) {
   const profile = await getProfile(userId);
 
-  const [catsRes, txsRes, budgetsRes, goalsRes] = await Promise.all([
+  const [catsRes, txs, budgetsRes, goalsRes] = await Promise.all([
     supabase.from('categories').select('id, name, type, created_at').eq('user_id', userId).order('name', { ascending: true }),
-    supabase.from('transactions').select('id, category_id, amount, type, note, date, created_at, categories(name)').eq('user_id', userId).order('date', { ascending: false }),
+    fetchAllRows((from, to) =>
+      supabase
+        .from('transactions')
+        .select('id, category_id, amount, type, note, date, created_at, categories(name)')
+        .eq('user_id', userId)
+        .order('date', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, to)
+    ),
     supabase.from('budgets').select('id, category_id, month, year, limit_amount, created_at, categories(name)').eq('user_id', userId).order('year', { ascending: false }),
     supabase.from('goals').select('id, name, target_amount, current_amount, target_date, created_at').eq('user_id', userId).order('created_at', { ascending: true }),
   ]);
 
   if (catsRes.error) throw catsRes.error;
-  if (txsRes.error) throw txsRes.error;
   if (budgetsRes.error) throw budgetsRes.error;
   if (goalsRes.error) throw goalsRes.error;
 
@@ -430,7 +486,7 @@ async function exportAllUserData(userId) {
     exported_at: new Date().toISOString(),
     profile,
     categories: catsRes.data || [],
-    transactions: (txsRes.data || []).map((t) => ({
+    transactions: txs.map((t) => ({
       id: t.id,
       category: t.categories?.name || 'Uncategorized',
       type: t.type,
@@ -467,19 +523,215 @@ async function _issueAndSendToken(userId, email, name) {
   const expiresAt = new Date(Date.now() + TOKEN_EXPIRY_MS).toISOString();
 
   // Invalidate any existing unused tokens for this user
-  await supabase
+  const { error: invalidateErr } = await supabase
     .from('email_verification_tokens')
     .update({ used_at: new Date().toISOString() })
     .eq('user_id', userId)
     .is('used_at', null);
 
+  if (invalidateErr) {
+    invalidateErr.isTokenStorageError = true;
+    throw invalidateErr;
+  }
+
   const { error: insertErr } = await supabase
     .from('email_verification_tokens')
     .insert({ user_id: userId, token_hash: tokenHash, expires_at: expiresAt });
 
-  if (insertErr) throw insertErr;
+  if (insertErr) {
+    insertErr.isTokenStorageError = true;
+    throw insertErr;
+  }
 
-  await sendVerificationEmail(email, name, rawToken);
+  try {
+    await emailService.sendVerificationEmail(email, name, rawToken);
+  } catch (sendErr) {
+    // Clean up unsent token so resend cooldown is not stuck by a failed delivery
+    await supabase
+      .from('email_verification_tokens')
+      .delete()
+      .eq('token_hash', tokenHash);
+    throw sendErr;
+  }
+}
+
+/**
+ * Request a password reset email.
+ * Always returns a generic success message when request reaches user lookup to prevent email enumeration.
+ */
+async function requestPasswordReset({ email }) {
+  if (!email || typeof email !== 'string' || !email.trim()) {
+    const err = new Error('Email is required.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const genericResponse = {
+    message: 'If an account with that email exists, a password reset link has been sent.',
+  };
+
+  const { data: user, error: findErr } = await supabase
+    .from('users')
+    .select('id, name, email')
+    .eq('email', normalizedEmail)
+    .maybeSingle();
+
+  if (findErr) throw findErr;
+  if (!user) {
+    return genericResponse;
+  }
+
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = _hashToken(rawToken);
+  const expiresAt = new Date(Date.now() + RESET_TOKEN_EXPIRY_MS).toISOString();
+
+  // Invalidate any previous unused reset tokens for this user
+  const { error: invalidateErr } = await supabase
+    .from('password_reset_tokens')
+    .update({ used_at: new Date().toISOString() })
+    .eq('user_id', user.id)
+    .is('used_at', null);
+
+  if (invalidateErr) throw _mapResetDbError(invalidateErr);
+
+  const { error: insertErr } = await supabase
+    .from('password_reset_tokens')
+    .insert({ user_id: user.id, token_hash: tokenHash, expires_at: expiresAt });
+
+  if (insertErr) throw _mapResetDbError(insertErr);
+
+  try {
+    await emailService.sendPasswordResetEmail(user.email, user.name, rawToken);
+  } catch (emailErr) {
+    console.error('[authService] Password reset email delivery failed:', emailErr.message);
+    // Clean up unused token if delivery failed so unused dead tokens don't pile up
+    await supabase
+      .from('password_reset_tokens')
+      .update({ used_at: new Date().toISOString() })
+      .eq('token_hash', tokenHash)
+      .is('used_at', null);
+
+    if (emailErr.statusCode === 503) throw emailErr;
+    const err = new Error('Failed to send password reset email. Please try again later.');
+    err.statusCode = 502;
+    throw err;
+  }
+
+  return genericResponse;
+}
+
+/**
+ * Reset a user's password using a single-use, unexpired reset token.
+ * Does not modify verification status or other account fields.
+ */
+async function resetPassword({ token, newPassword }) {
+  if (
+    !token ||
+    typeof token !== 'string' ||
+    token.trim().length < 32 ||
+    !/^[a-fA-F0-9]{32,128}$/.test(token.trim())
+  ) {
+    const err = new Error('Invalid or malformed password reset token.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
+    const err = new Error('New password must be at least 6 characters long.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (newPassword.length > 100) {
+    const err = new Error('New password cannot exceed 100 characters.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const tokenHash = _hashToken(token.trim());
+
+  const { data: record, error: findErr } = await supabase
+    .from('password_reset_tokens')
+    .select('id, user_id, expires_at, used_at')
+    .eq('token_hash', tokenHash)
+    .maybeSingle();
+
+  if (findErr) throw _mapResetDbError(findErr);
+
+  if (!record) {
+    const err = new Error('This password reset link is invalid.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (record.used_at) {
+    const err = new Error('This password reset link has already been used.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  if (new Date(record.expires_at) < new Date()) {
+    const err = new Error('This password reset link has expired. Please request a new one.');
+    err.statusCode = 400;
+    err.code = 'TOKEN_EXPIRED';
+    throw err;
+  }
+
+  const hash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+  const nowIso = new Date().toISOString();
+
+  // Atomically claim token as single-use before updating password
+  const { data: claimed, error: claimErr } = await supabase
+    .from('password_reset_tokens')
+    .update({ used_at: nowIso })
+    .eq('id', record.id)
+    .is('used_at', null)
+    .select('id')
+    .maybeSingle();
+
+  if (claimErr) throw _mapResetDbError(claimErr);
+
+  if (!claimed) {
+    const err = new Error('This password reset link has already been used.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const { error: updateErr } = await supabase
+    .from('users')
+    .update({ password: hash })
+    .eq('id', record.user_id);
+
+  if (updateErr) throw updateErr;
+
+  // Invalidate any remaining unused reset tokens for this user
+  await supabase
+    .from('password_reset_tokens')
+    .update({ used_at: nowIso })
+    .eq('user_id', record.user_id)
+    .is('used_at', null);
+
+  return {
+    userId: record.user_id,
+    message: 'Password reset successfully. You can now sign in with your new password.',
+  };
+}
+
+/** Map missing table / permission errors on password_reset_tokens safely. */
+function _mapResetDbError(dbErr) {
+  if (
+    dbErr.code === 'PGRST205' ||
+    dbErr.code === '42501' ||
+    dbErr.message?.includes('password_reset_tokens')
+  ) {
+    const err = new Error(
+      'Password reset service is not yet configured in the database. Please run migration 003_password_reset.sql.'
+    );
+    err.statusCode = 503;
+    return err;
+  }
+  return dbErr;
 }
 
 /** SHA-256 hash of the raw token. */
@@ -492,6 +744,8 @@ module.exports = {
   login,
   verifyEmail,
   resendVerification,
+  requestPasswordReset,
+  resetPassword,
   getProfile,
   updateProfile,
   changePassword,

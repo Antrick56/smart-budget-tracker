@@ -59,8 +59,8 @@ const FEATURES = [
   {
     icon: HiOutlineShieldCheck,
     title: 'Blockchain Integrity',
-    desc: 'Every transaction is SHA-256 hashed and anchored to a local Ethereum smart contract for tamper-proof audit trails.',
-    color: '#06B6D4',
+    desc: 'Transactions generate canonical SHA-256 hashes with optional Ethereum smart-contract anchoring for tamper-evident audit trails.',
+    color: '#22D3EE',
   },
 ];
 
@@ -92,6 +92,15 @@ function LandingNav({ mobileOpen, setMobileOpen }) {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  useEffect(() => {
+    if (!mobileOpen) return;
+    function onKey(e) {
+      if (e.key === 'Escape') setMobileOpen(false);
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [mobileOpen, setMobileOpen]);
+
   const navLinks = [
     { label: 'Features', href: '#features' },
     { label: 'Preview', href: '#preview' },
@@ -118,19 +127,20 @@ function LandingNav({ mobileOpen, setMobileOpen }) {
           {/* Logo */}
           <Link to="/" className="flex items-center gap-2.5 hover:opacity-95 transition-opacity">
             <img
-              src="/images/budgettracker-logo-wordmark.png"
+              src="/images/budgettracker-logo-wordmark-transparent.png"
               alt="BudgetTracker — Fintech Suite"
               className="h-8 sm:h-9 object-contain"
             />
           </Link>
 
           {/* Desktop nav links */}
-          <nav className="hidden md:flex items-center gap-1">
+          <nav aria-label="Primary" className="hidden md:flex items-center gap-1">
             {navLinks.map((link) => (
               <button
+                type="button"
                 key={link.href}
                 onClick={() => handleAnchor(link.href)}
-                className="px-3.5 py-2 rounded-lg text-sm text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#14101F] transition-all"
+                className="px-3.5 py-2 rounded-lg text-sm text-[#B4B4C0] hover:text-[#F8FAFC] hover:bg-[#14101F] transition-all"
               >
                 {link.label}
               </button>
@@ -141,7 +151,7 @@ function LandingNav({ mobileOpen, setMobileOpen }) {
           <div className="hidden md:flex items-center gap-2.5">
             <Link
               to="/login"
-              className="px-4 py-2 rounded-xl text-sm font-semibold text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#14101F] border border-transparent hover:border-[#2A2038] transition-all"
+              className="px-4 py-2 rounded-xl text-sm font-semibold text-[#B4B4C0] hover:text-[#F8FAFC] hover:bg-[#14101F] border border-transparent hover:border-[#2A2038] transition-all"
             >
               Sign In
             </Link>
@@ -155,23 +165,31 @@ function LandingNav({ mobileOpen, setMobileOpen }) {
 
           {/* Mobile hamburger */}
           <button
+            type="button"
             onClick={() => setMobileOpen(!mobileOpen)}
-            className="md:hidden p-2 rounded-xl text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#14101F] transition-all"
+            aria-expanded={mobileOpen}
+            aria-controls="landing-mobile-nav"
+            className="md:hidden p-2 rounded-xl text-[#B4B4C0] hover:text-[#F8FAFC] hover:bg-[#14101F] transition-all"
             aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
           >
-            {mobileOpen ? <HiOutlineX size={22} /> : <HiOutlineMenu size={22} />}
+            {mobileOpen ? <HiOutlineX size={22} aria-hidden="true" /> : <HiOutlineMenu size={22} aria-hidden="true" />}
           </button>
         </div>
       </div>
 
       {/* Mobile menu */}
       {mobileOpen && (
-        <div className="md:hidden bg-[#0D0915]/98 backdrop-blur-xl border-t border-[#2A2038] px-4 py-4 space-y-1 animate-dropdown">
+        <nav
+          id="landing-mobile-nav"
+          aria-label="Mobile navigation"
+          className="md:hidden bg-[#0D0915]/98 backdrop-blur-xl border-t border-[#2A2038] px-4 py-4 space-y-1 animate-dropdown"
+        >
           {navLinks.map((link) => (
             <button
+              type="button"
               key={link.href}
               onClick={() => handleAnchor(link.href)}
-              className="w-full text-left px-3.5 py-2.5 rounded-xl text-sm text-[#A1A1AA] hover:text-[#F8FAFC] hover:bg-[#1A1224] transition-all"
+              className="w-full text-left px-3.5 py-2.5 rounded-xl text-sm text-[#B4B4C0] hover:text-[#F8FAFC] hover:bg-[#1A1224] transition-all"
             >
               {link.label}
             </button>
@@ -180,7 +198,7 @@ function LandingNav({ mobileOpen, setMobileOpen }) {
             <Link
               to="/login"
               onClick={() => setMobileOpen(false)}
-              className="w-full text-center px-4 py-2.5 rounded-xl text-sm font-semibold text-[#A1A1AA] hover:text-[#F8FAFC] border border-[#2A2038] hover:border-[#3D2F52] transition-all"
+              className="w-full text-center px-4 py-2.5 rounded-xl text-sm font-semibold text-[#B4B4C0] hover:text-[#F8FAFC] border border-[#2A2038] hover:border-[#4C376B] transition-all"
             >
               Sign In
             </Link>
@@ -192,7 +210,7 @@ function LandingNav({ mobileOpen, setMobileOpen }) {
               Get Started
             </Link>
           </div>
-        </div>
+        </nav>
       )}
     </header>
   );
@@ -245,9 +263,9 @@ export default function LandingPage() {
           </h1>
 
           {/* Subheading */}
-          <p className="text-base sm:text-lg text-[#A1A1AA] max-w-2xl mx-auto leading-relaxed mb-10">
+          <p className="text-base sm:text-lg text-[#B4B4C0] max-w-2xl mx-auto leading-relaxed mb-10">
             Track spending, manage budgets, monitor financial goals, and understand your financial
-            health — all in one secure platform backed by blockchain integrity verification.
+            health — all in one secure platform with optional blockchain integrity verification.
           </p>
 
           {/* CTA buttons */}
@@ -381,8 +399,8 @@ export default function LandingPage() {
                     { label: 'Savings Rate', value: '38.1%', color: '#FBBF24' },
                   ].map(({ label, value, color }) => (
                     <div key={label} className="bg-[#14101F] rounded-xl p-3 border border-[#2A2038]">
-                      <div className="text-[9px] text-[#71717A] font-semibold uppercase tracking-wider mb-1">{label}</div>
-                      <div className="text-sm font-extrabold" style={{ color }}>{value}</div>
+                      <div className="text-xs text-[#9494A6] font-semibold uppercase tracking-wider mb-1">{label}</div>
+                      <div className="text-sm font-extrabold tabular-nums" style={{ color }}>{value}</div>
                     </div>
                   ))}
                 </div>
@@ -390,8 +408,8 @@ export default function LandingPage() {
                 {/* Recent transactions strip */}
                 <div className="bg-[#14101F] rounded-xl border border-[#2A2038] overflow-hidden">
                   <div className="px-4 py-2.5 border-b border-[#2A2038] flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-[#F8FAFC] uppercase tracking-wider">Recent Transactions</span>
-                    <span className="text-[10px] text-[#A855F7]">Demo data</span>
+                    <span className="text-xs font-bold text-[#F8FAFC] uppercase tracking-wider">Recent Transactions</span>
+                    <span className="text-xs text-[#C084FC]">Illustrative preview</span>
                   </div>
                   {[
                     { name: 'Salary Credit', type: 'income', amount: '+₹45,000', cat: 'Salary' },
@@ -400,15 +418,15 @@ export default function LandingPage() {
                   ].map((tx) => (
                     <div key={tx.name} className="flex items-center justify-between px-4 py-2.5 border-b border-[#2A2038] last:border-0">
                       <div className="flex items-center gap-2.5">
-                        <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-[10px] font-bold ${tx.type === 'income' ? 'bg-[#34D399]/15 text-[#34D399]' : 'bg-[#FB7185]/15 text-[#FB7185]'}`}>
+                        <div className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs font-bold ${tx.type === 'income' ? 'bg-[#34D399]/15 text-[#34D399]' : 'bg-[#FB7185]/15 text-[#FB7185]'}`}>
                           {tx.type === 'income' ? '↑' : '↓'}
                         </div>
                         <div>
-                          <div className="text-[11px] font-semibold text-[#F8FAFC]">{tx.name}</div>
-                          <div className="text-[9px] text-[#71717A]">{tx.cat}</div>
+                          <div className="text-xs font-semibold text-[#F8FAFC]">{tx.name}</div>
+                          <div className="text-xs text-[#9494A6]">{tx.cat}</div>
                         </div>
                       </div>
-                      <div className={`text-[11px] font-bold ${tx.type === 'income' ? 'text-[#34D399]' : 'text-[#FB7185]'}`}>
+                      <div className={`text-xs font-bold tabular-nums ${tx.type === 'income' ? 'text-[#34D399]' : 'text-[#FB7185]'}`}>
                         {tx.amount}
                       </div>
                     </div>
@@ -418,8 +436,8 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <p className="text-center mt-4 text-[10px] text-[#71717A]">
-            ✦ Illustrative demo data only — sign in to see your real financial data
+          <p className="text-center mt-4 text-xs text-[#9494A6]">
+            Illustrative preview only — sign in to manage your real financial ledger
           </p>
         </div>
       </section>
@@ -467,14 +485,14 @@ export default function LandingPage() {
               </p>
               <ul className="space-y-3">
                 {[
-                  'Passwords hashed with bcrypt — never stored plaintext',
-                  'JWT-authenticated API with per-user row-level data isolation',
-                  'Blockchain anchoring: SHA-256 transaction hashes stored on-chain',
+                  'Passwords hashed with bcrypt — never stored in plaintext',
+                  'JWT-authenticated API with per-user tenant data isolation',
+                  'Optional blockchain anchoring: SHA-256 transaction hashes recorded on-chain',
                   'Tamper-evident audit log for every create, update, and delete',
-                  'AI insights run server-side — your data never leaves your account',
+                  'Financial insights run server-side — your ledger stays inside your account',
                 ].map((item) => (
-                  <li key={item} className="flex items-start gap-2.5 text-xs text-[#A1A1AA]">
-                    <HiOutlineCheckCircle size={16} className="text-[#34D399] mt-0.5 flex-shrink-0" />
+                  <li key={item} className="flex items-start gap-2.5 text-xs text-[#B4B4C0]">
+                    <HiOutlineCheckCircle size={16} className="text-[#34D399] mt-0.5 flex-shrink-0" aria-hidden="true" />
                     <span>{item}</span>
                   </li>
                 ))}
@@ -544,37 +562,37 @@ export default function LandingPage() {
             <div>
               <div className="flex items-center gap-2.5 mb-2">
                 <img
-                  src="/images/budgettracker-logo-wordmark.png"
+                  src="/images/budgettracker-logo-wordmark-transparent.png"
                   alt="BudgetTracker"
                   className="h-7 object-contain"
                 />
               </div>
-              <p className="text-xs text-[#71717A] max-w-xs">
-                Cryptographic financial management with AI insights and blockchain audit integrity.
+              <p className="text-xs text-[#9494A6] max-w-xs">
+                Cryptographic financial management with analytics insights and optional blockchain audit integrity.
               </p>
             </div>
 
             {/* Links */}
-            <div className="flex flex-wrap gap-x-10 gap-y-4 text-xs text-[#71717A]">
+            <div className="flex flex-wrap gap-x-10 gap-y-4 text-xs text-[#9494A6]">
               <div className="flex flex-col gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#A1A1AA] mb-1">Product</span>
-                <button onClick={() => document.querySelector('#features')?.scrollIntoView({ behavior: 'smooth' })} className="hover:text-[#F8FAFC] transition-colors text-left">Features</button>
-                <button onClick={() => document.querySelector('#preview')?.scrollIntoView({ behavior: 'smooth' })} className="hover:text-[#F8FAFC] transition-colors text-left">Dashboard Preview</button>
-                <button onClick={() => document.querySelector('#security')?.scrollIntoView({ behavior: 'smooth' })} className="hover:text-[#F8FAFC] transition-colors text-left">Security</button>
+                <span className="text-xs font-bold uppercase tracking-wider text-[#B4B4C0] mb-1">Product</span>
+                <button type="button" onClick={() => document.querySelector('#features')?.scrollIntoView({ behavior: 'smooth' })} className="hover:text-[#F8FAFC] transition-colors text-left">Features</button>
+                <button type="button" onClick={() => document.querySelector('#preview')?.scrollIntoView({ behavior: 'smooth' })} className="hover:text-[#F8FAFC] transition-colors text-left">Dashboard Preview</button>
+                <button type="button" onClick={() => document.querySelector('#security')?.scrollIntoView({ behavior: 'smooth' })} className="hover:text-[#F8FAFC] transition-colors text-left">Security</button>
               </div>
               <div className="flex flex-col gap-2">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#A1A1AA] mb-1">Account</span>
+                <span className="text-xs font-bold uppercase tracking-wider text-[#B4B4C0] mb-1">Account</span>
                 <Link to="/signup" className="hover:text-[#F8FAFC] transition-colors">Create Account</Link>
                 <Link to="/login" className="hover:text-[#F8FAFC] transition-colors">Sign In</Link>
               </div>
             </div>
           </div>
 
-          <div className="mt-8 pt-6 border-t border-[#2A2038] flex flex-col sm:flex-row items-center justify-between gap-3 text-[10px] text-[#71717A]">
-            <span>© 2026 BudgetTracker — Cryptographic Financial Management System</span>
+          <div className="mt-8 pt-6 border-t border-[#2A2038] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#9494A6]">
+            <span>© 2026 BudgetTracker — Fintech Suite</span>
             <div className="flex items-center gap-1.5">
-              <HiOutlineShieldCheck size={12} className="text-[#34D399]" />
-              <span>Blockchain-verified • JWT secured • bcrypt protected</span>
+              <HiOutlineShieldCheck size={13} className="text-[#34D399]" aria-hidden="true" />
+              <span>SHA-256 ledger integrity • JWT secured • bcrypt protected</span>
             </div>
           </div>
         </div>

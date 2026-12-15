@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test src/api/__tests__/axios.test.js src/components/__tests__/design_system_audit.test.js"
   },
   "dependencies": {
     "axios": "^1.20.0",

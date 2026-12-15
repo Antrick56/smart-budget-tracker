@@ -52,14 +52,16 @@ export default function Layout() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Pre-fetch lightweight list for Command Center instant search
+  // Refresh lightweight list whenever Command Center opens (or on mount)
   useEffect(() => {
+    let cancelled = false;
     async function loadSearchData() {
       try {
         const [txRes, catRes] = await Promise.all([
           api.get('/transactions?limit=25'),
           api.get('/categories'),
         ]);
+        if (cancelled) return;
         if (txRes.data?.data) setRecentTransactions(txRes.data.data);
         if (catRes.data?.data) setCategories(catRes.data.data);
       } catch (err) {
@@ -67,7 +69,10 @@ export default function Layout() {
       }
     }
     loadSearchData();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [commandCenterOpen]);
 
   const handleOpenAiChat = (query = '') => {
     setAiInitialQuery(query || '');
@@ -76,6 +81,12 @@ export default function Layout() {
 
   return (
     <div className="min-h-screen bg-[#08060D] flex text-[#F8FAFC] antialiased selection:bg-[#8B5CF6] selection:text-white relative">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:px-4 focus:py-2 focus:rounded-xl focus:bg-[#8B5CF6] focus:text-white focus:text-xs focus:font-semibold"
+      >
+        Skip to main content
+      </a>
       {/* Collapsible Left Sidebar */}
       <Sidebar
         isCollapsed={isCollapsed}
@@ -107,11 +118,11 @@ export default function Layout() {
           onOpenCommandCenter={() => setCommandCenterOpen(true)}
           onOpenAiChat={() => handleOpenAiChat('')}
         />
-        <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8 animate-fade-in">
+        <main id="main-content" tabIndex={-1} className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8 animate-fade-in">
           <Outlet />
         </main>
-        <footer className="border-t border-[#2A2038] bg-[#0D0915]/40 py-4 px-4 text-center text-xs text-[#71717A]">
-          Smart Budget Tracker &bull; Cryptographic Financial Management System with AI Assistant
+        <footer className="border-t border-[#2A2038] bg-[#0D0915]/40 py-4 px-4 text-center text-xs text-[#9494A6]">
+          Smart Budget Tracker &bull; BudgetTracker Fintech Suite
         </footer>
       </div>
 
@@ -120,7 +131,7 @@ export default function Layout() {
         isOpen={commandCenterOpen}
         onClose={() => setCommandCenterOpen(false)}
         onOpenAiChat={handleOpenAiChat}
-        onQuickAddTransaction={() => navigate('/transactions')}
+        onQuickAddTransaction={() => navigate('/transactions', { state: { openAddModal: true } })}
         recentTransactions={recentTransactions}
         categories={categories}
       />
@@ -129,7 +140,7 @@ export default function Layout() {
       <button
         type="button"
         onClick={() => handleOpenAiChat('')}
-        className="fixed bottom-6 right-6 z-40 group flex items-center gap-2.5 px-4 py-3 bg-gradient-to-r from-[#8B5CF6] via-[#A855F7] to-[#DB2777] hover:from-[#7C3AED] hover:to-[#BE185D] text-white rounded-2xl shadow-glow-purple border border-[#8B5CF6]/40 transition-all duration-300 hover:scale-105 active:scale-95"
+        className="no-print fixed bottom-6 right-6 z-40 group flex items-center gap-2.5 px-4 py-3 bg-gradient-to-r from-[#8B5CF6] via-[#A855F7] to-[#DB2777] hover:from-[#7C3AED] hover:to-[#BE185D] text-white rounded-2xl shadow-glow-purple border border-[#8B5CF6]/40 transition-all duration-300 hover:scale-105 active:scale-95"
         title="Open BudgetTracker AI Financial Assistant"
         aria-label="Ask Budget AI"
       >
@@ -145,7 +156,7 @@ export default function Layout() {
         onClose={() => setAiModalOpen(false)}
         initialQuery={aiInitialQuery}
         onTriggerAction={(target) => {
-          if (target === 'transaction') navigate('/transactions');
+          if (target === 'transaction') navigate('/transactions', { state: { openAddModal: true } });
         }}
       />
     </div>

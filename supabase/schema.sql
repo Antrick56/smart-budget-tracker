@@ -1,13 +1,3 @@
--- =============================================================
--- Smart Budget Tracker — Database Schema (Supabase / PostgreSQL)
--- =============================================================
--- To apply:
--- 1. Open your Supabase Project Dashboard
--- 2. Go to "SQL Editor" -> "New query"
--- 3. Paste and run this SQL script
--- =============================================================
-
--- ── Users ────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.users (
   id                 SERIAL PRIMARY KEY,
   name               VARCHAR(100)  NOT NULL,
@@ -19,6 +9,16 @@ CREATE TABLE IF NOT EXISTS public.users (
 
 -- ── Email Verification Tokens ────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.email_verification_tokens (
+  id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id            INTEGER       NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+  token_hash         VARCHAR(64)   NOT NULL UNIQUE,
+  expires_at         TIMESTAMPTZ   NOT NULL,
+  used_at            TIMESTAMPTZ,
+  created_at         TIMESTAMPTZ   NOT NULL DEFAULT NOW()
+);
+
+-- ── Password Reset Tokens ────────────────────────────────────
+CREATE TABLE IF NOT EXISTS public.password_reset_tokens (
   id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id            INTEGER       NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
   token_hash         VARCHAR(64)   NOT NULL UNIQUE,
@@ -94,3 +94,42 @@ CREATE TABLE IF NOT EXISTS public.audit_logs (
   description   TEXT,
   created_at    TIMESTAMPTZ   NOT NULL DEFAULT NOW()
 );
+
+-- ── Row-Level Security & Least-Privilege Grants ─────────────
+ALTER TABLE public.users                     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.email_verification_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.password_reset_tokens     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.categories                ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.transactions              ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.budgets                   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.goals                     ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.blockchain_records        ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs                ENABLE ROW LEVEL SECURITY;
+
+REVOKE ALL ON TABLE
+  public.users,
+  public.email_verification_tokens,
+  public.password_reset_tokens,
+  public.categories,
+  public.transactions,
+  public.budgets,
+  public.goals,
+  public.blockchain_records,
+  public.audit_logs
+FROM PUBLIC, anon, authenticated;
+
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
+  public.users,
+  public.email_verification_tokens,
+  public.password_reset_tokens,
+  public.categories,
+  public.transactions,
+  public.budgets,
+  public.goals,
+  public.blockchain_records,
+  public.audit_logs
+TO service_role;
+
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;

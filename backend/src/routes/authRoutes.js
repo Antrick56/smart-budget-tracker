@@ -31,6 +31,18 @@ const resendLimiter = rateLimit({
   message: 'Too many verification resend attempts. Please wait 15 minutes before requesting another email.',
 });
 
+const forgotPasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  message: 'Too many password reset requests. Please wait 15 minutes before trying again.',
+});
+
+const resetPasswordLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  message: 'Too many password reset attempts. Please try again after 15 minutes.',
+});
+
 // POST /api/auth/signup
 router.post(
   '/signup',
@@ -38,7 +50,7 @@ router.post(
   validate({
     name:     { required: true, type: 'string', min: 1, max: 100 },
     email:    { required: true, type: 'string', email: true, max: 255 },
-    password: { required: true, type: 'string', min: 6, max: 100 },
+    password: { required: true, type: 'string', min: 6, max: 72 },
   }),
   authController.signup
 );
@@ -67,6 +79,27 @@ router.post(
   authController.resendVerification
 );
 
+// POST /api/auth/forgot-password  (public)
+router.post(
+  '/forgot-password',
+  forgotPasswordLimiter,
+  validate({
+    email: { required: true, type: 'string', email: true, max: 255 },
+  }),
+  authController.forgotPassword
+);
+
+// POST /api/auth/reset-password  (public)
+router.post(
+  '/reset-password',
+  resetPasswordLimiter,
+  validate({
+    token:       { required: true, type: 'string', min: 1, max: 128 },
+    newPassword: { required: true, type: 'string', min: 6, max: 72 },
+  }),
+  authController.resetPassword
+);
+
 // GET /api/auth/profile  (protected)
 router.get('/profile', authMiddleware, authController.getProfile);
 
@@ -87,7 +120,7 @@ router.put(
   passwordLimiter,
   validate({
     currentPassword: { required: true, type: 'string', min: 1 },
-    newPassword:     { required: true, type: 'string', min: 6, max: 100 },
+    newPassword:     { required: true, type: 'string', min: 6, max: 72 },
   }),
   authController.changePassword
 );
