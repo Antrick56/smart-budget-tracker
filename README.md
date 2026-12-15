@@ -2,6 +2,8 @@
 
 A full-stack personal finance management platform built with **React 18 (Vite + Tailwind CSS)**, **Node.js (Express)**, and **Supabase (PostgreSQL)**, featuring accessible dark fintech UI architecture, server-side financial analytics, email verification & password recovery, and an optional **SHA-256 + EVM Smart Contract** ledger integrity verification layer.
 
+https://smart-budget-tracker-sepia.vercel.app/
+
 ---
 
 ## Core Capabilities
